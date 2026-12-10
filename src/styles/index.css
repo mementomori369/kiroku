@@ -1,0 +1,124 @@
+@import "tailwindcss";
+
+:root {
+  --accent: #f5bc5e;
+  --accent-soft: rgba(245, 188, 94, 0.18);
+  --accent-glow: rgba(245, 188, 94, 0.44);
+  --bg-alpha: 0.78;
+  --panel-alpha: 0.62;
+  --ui-font-size: 14.5px;
+}
+
+html {
+  font-size: var(--ui-font-size);
+  background: transparent;
+  color: #ececec;
+  font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Yu Gothic UI",
+    "Segoe UI", sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+body,
+#root {
+  height: 100vh;
+  width: 100vw;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+}
+
+.kiroku-shell {
+  background-color: rgba(15, 16, 19, var(--bg-alpha));
+}
+
+.kiroku-panel {
+  background-color: rgba(20, 21, 26, var(--panel-alpha));
+  backdrop-filter: blur(20px);
+}
+
+.kiroku-dock {
+  background-color: rgba(18, 19, 24, calc(var(--panel-alpha) + 0.14));
+  backdrop-filter: blur(22px);
+}
+
+.titlebar-drag {
+  -webkit-app-region: drag;
+}
+
+.titlebar-no-drag {
+  -webkit-app-region: no-drag;
+}
+
+input[type="range"].kiroku-range {
+  -webkit-appearance: none;
+  appearance: none;
+  background: rgba(255, 255, 255, 0.14);
+  height: 4px;
+  border-radius: 999px;
+  outline: none;
+}
+
+input[type="range"].kiroku-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 15px;
+  height: 15px;
+  border-radius: 999px;
+  background: var(--accent);
+  border: 2px solid #121316;
+  box-shadow: 0 0 12px var(--accent-glow);
+  cursor: pointer;
+  transition: transform 0.12s ease;
+}
+
+input[type="range"].kiroku-range::-webkit-slider-thumb:hover {
+  transform: scale(1.18);
+}
+
+.kiroku-resizer {
+  width: 6px;
+  flex-shrink: 0;
+  cursor: col-resize;
+  position: relative;
+  z-index: 15;
+  background: transparent;
+}
+
+.kiroku-resizer::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 50%;
+  width: 2px;
+  transform: translateX(-50%);
+  background: rgba(255, 255, 255, 0.08);
+  transition: background-color 0.15s ease, width 0.15s ease;
+}
+
+.kiroku-resizer:hover::after,
+.kiroku-resizer.is-dragging::after {
+  width: 3px;
+  background: var(--accent);
+  box-shadow: 0 0 10px var(--accent-glow);
+}
+
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.16);
+  border-radius: 999px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.3);
+}
+
+.canvas-checker {
+  background-image: radial-gradient(rgba(255, 255, 255, 0.05) 1px, transparent 1px);
+  background-size: 20px 20px;
+}
