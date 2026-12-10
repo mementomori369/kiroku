@@ -17,11 +17,11 @@ jobs:
         include:
           - os: macos-latest
             platform: mac
-            build_cmd: npm run dist:mac
+            build_cmd: npm run dist:mac -- --publish never
             artifact_pattern: release/*.dmg
           - os: windows-latest
             platform: win
-            build_cmd: npm run dist:win
+            build_cmd: npm run dist:win -- --publish never
             artifact_pattern: release/*.exe
 
     runs-on: ${{ matrix.os }}
