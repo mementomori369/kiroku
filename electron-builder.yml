@@ -5,6 +5,12 @@ copyright: Copyright © 2026 Kiroku
 directories:
   output: release
 
+asar: true
+asarUnpack:
+  - "**/node_modules/sharp/**/*"
+  - "**/node_modules/@img/**/*"
+  - "**/node_modules/onnxruntime-node/**/*"
+
 files:
   - dist/**/*
   - dist-electron/**/*
@@ -12,18 +18,26 @@ files:
 
 mac:
   category: public.app-category.photography
+  icon: build/icon.png
+  hardenedRuntime: false
+  gatekeeperAssess: false
   target:
     - target: dmg
       arch:
         - arm64
 
+dmg:
+  artifactName: "${productName}-${version}-mac-${arch}.${ext}"
+
 win:
+  icon: build/icon.png
   target:
     - target: nsis
       arch:
         - x64
 
 nsis:
+  artifactName: "${productName}-${version}-win-${arch}-Setup.${ext}"
   oneClick: false
   allowToChangeInstallationDirectory: true
   createDesktopShortcut: true

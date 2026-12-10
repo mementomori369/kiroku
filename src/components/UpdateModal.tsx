@@ -1,17 +1,17 @@
-import React from 'react';
+import React, { useMemo } from 'react';
 import {
   ArrowUpCircle,
   CheckCircle2,
   Download,
-  ExternalLink,
   Loader2,
   RefreshCw,
   X,
 } from 'lucide-react';
-import { UpdateCheckResult, UpdateDownloadProgress } from '../types';
+import { Lang, UpdateCheckResult, UpdateDownloadProgress } from '../types';
 
 interface Props {
   open: boolean;
+  lang: Lang;
   checking: boolean;
   result: UpdateCheckResult | null;
   downloading: boolean;
@@ -23,8 +23,37 @@ interface Props {
   onClose: () => void;
 }
 
+function formatReleaseNotes(raw: string | undefined, lang: Lang): string {
+  if (!raw) return '';
+
+  let section = raw;
+  const jaMatch = raw.match(/<!--\s*JA\s*-->([\s\S]*?)(?=<!--\s*EN\s*-->|$)/i);
+  const enMatch = raw.match(/<!--\s*EN\s*-->([\s\S]*?)(?=<!--\s*JA\s*-->|$)/i);
+
+  if (jaMatch || enMatch) {
+    section =
+      lang === 'ja'
+        ? (jaMatch?.[1] || enMatch?.[1] || '')
+        : (enMatch?.[1] || jaMatch?.[1] || '');
+  }
+
+  return section
+    .split(/\r?\n/)
+    .filter((line) => {
+      const trimmed = line.trim();
+      if (!trimmed) return true;
+      if (/full\s*changelog/i.test(trimmed)) return false;
+      if (/https?:\/\/github\.com\//i.test(trimmed)) return false;
+      return true;
+    })
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 export const UpdateModal: React.FC<Props> = ({
   open,
+  lang,
   checking,
   result,
   downloading,
@@ -35,6 +64,12 @@ export const UpdateModal: React.FC<Props> = ({
   onStartDownload,
   onClose,
 }) => {
+  const isJa = lang === 'ja';
+  const cleanedNotes = useMemo(
+    () => formatReleaseNotes(result?.releaseNotes, lang),
+    [result?.releaseNotes, lang]
+  );
+
   if (!open) return null;
 
   return (
@@ -43,7 +78,7 @@ export const UpdateModal: React.FC<Props> = ({
         <div className="flex items-center justify-between">
           <div className="inline-flex items-center gap-2 text-sm font-semibold text-white">
             <ArrowUpCircle className="h-4 w-4" style={{ color: 'var(--accent)' }} />
-            <span>Kiroku アップデート</span>
+            <span>{isJa ? 'Kiroku アップデート' : 'Kiroku Update'}</span>
           </div>
           {!downloading && (
             <button
@@ -61,13 +96,17 @@ export const UpdateModal: React.FC<Props> = ({
               className="mx-auto h-8 w-8 animate-spin"
               style={{ color: 'var(--accent)' }}
             />
-            <p className="mt-3 text-xs text-zinc-400">最新バージョンを確認中...</p>
+            <p className="mt-3 text-xs text-zinc-400">
+              {isJa ? '最新バージョンを確認中...' : 'Checking for updates...'}
+            </p>
           </div>
         ) : result?.status === 'update-available' ? (
           <div className="mt-4">
             <div className="flex items-center justify-between rounded-xl border border-white/10 bg-black/30 px-4 py-3">
               <div>
-                <p className="text-[11px] text-zinc-400">新しいバージョンがあります</p>
+                <p className="text-[11px] text-zinc-400">
+                  {isJa ? '新しいバージョンがあります' : 'A new version is available'}
+                </p>
                 <p className="mt-0.5 text-base font-semibold text-white font-mono">
                   v{result.currentVersion} →{' '}
                   <span style={{ color: 'var(--accent)' }}>v{result.latestVersion}</span>
@@ -81,9 +120,14 @@ export const UpdateModal: React.FC<Props> = ({
               </span>
             </div>
 
-            {result.releaseNotes && (
-              <div className="mt-3 max-h-40 overflow-y-auto rounded-xl border border-white/8 bg-black/25 p-3 text-xs leading-relaxed text-zinc-300 whitespace-pre-wrap">
-                {result.releaseNotes}
+            {cleanedNotes && (
+              <div className="mt-4">
+                <p className="mb-1.5 text-[11px] font-medium text-zinc-400">
+                  {isJa ? '更新内容' : "What's New"}
+                </p>
+                <div className="max-h-40 overflow-y-auto px-1 text-xs leading-relaxed text-zinc-200 whitespace-pre-wrap">
+                  {cleanedNotes}
+                </div>
               </div>
             )}
 
@@ -95,7 +139,7 @@ export const UpdateModal: React.FC<Props> = ({
                       className="h-3.5 w-3.5 animate-spin"
                       style={{ color: 'var(--accent)' }}
                     />
-                    ダウンロード中...
+                    {isJa ? 'ダウンロード中...' : 'Downloading...'}
                   </span>
                   <span className="font-mono">
                     {progress
@@ -119,10 +163,12 @@ export const UpdateModal: React.FC<Props> = ({
               <div className="mt-4 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-200">
                 <p className="font-semibold flex items-center gap-1.5">
                   <CheckCircle2 className="h-4 w-4" />
-                  インストーラーを開きました！
+                  {isJa ? 'インストーラーを開きました！' : 'Installer opened!'}
                 </p>
                 <p className="mt-1 text-[11px] text-emerald-200/80">
-                  開いたウィンドウから Kiroku を Applications へドラッグして「置き換える」を選ぶと更新完了です。
+                  {isJa
+                    ? '開いたウィンドウから Kiroku を Applications へドラッグして「置き換える」を選ぶと更新完了です。'
+                    : 'Drag Kiroku into Applications and choose Replace to finish updating.'}
                 </p>
               </div>
             )}
@@ -142,17 +188,9 @@ export const UpdateModal: React.FC<Props> = ({
                   style={{ backgroundColor: 'var(--accent)' }}
                 >
                   <Download className="h-4 w-4" />
-                  <span>今すぐアップデートをダウンロード</span>
-                </button>
-              )}
-
-              {result.releasePageUrl && (
-                <button
-                  onClick={() => window.kirokuAPI.openExternalUrl(result.releasePageUrl!)}
-                  className="flex w-full items-center justify-center gap-1.5 rounded-xl border border-white/10 bg-white/5 py-2 text-xs text-zinc-300 hover:bg-white/10 cursor-pointer"
-                >
-                  <ExternalLink className="h-3.5 w-3.5" />
-                  <span>リリースページをブラウザで開く</span>
+                  <span>
+                    {isJa ? '今すぐアップデートをダウンロード' : 'Download Update Now'}
+                  </span>
                 </button>
               )}
             </div>
@@ -165,23 +203,27 @@ export const UpdateModal: React.FC<Props> = ({
             />
             <p className="mt-3 text-sm font-medium text-white">
               {result?.status === 'not-configured'
-                ? '更新サーバーはこれから連携できます'
+                ? isJa
+                  ? '更新サーバーはこれから連携できます'
+                  : 'Update server is not configured yet'
                 : result?.status === 'error'
-                ? '更新確認に失敗しました'
-                : '最新の状態です'}
+                ? isJa
+                  ? '更新確認に失敗しました'
+                  : 'Failed to check for updates'
+                : isJa
+                ? '最新の状態です'
+                : 'You are up to date'}
             </p>
             <p className="mt-1 text-xs text-zinc-400 font-mono">
-              現在のバージョン: v{result?.currentVersion || '1.0.0'}
+              {isJa ? '現在のバージョン' : 'Current version'}: v
+              {result?.currentVersion || '1.0.0'}
             </p>
-            {result?.errorMessage && (
-              <p className="mt-2 text-[11px] text-zinc-400">{result.errorMessage}</p>
-            )}
             <button
               onClick={onCheckAgain}
               className="mt-5 inline-flex items-center gap-1.5 rounded-xl border border-white/12 bg-white/5 px-4 py-2 text-xs text-zinc-200 hover:bg-white/12 cursor-pointer"
             >
               <RefreshCw className="h-3.5 w-3.5" />
-              <span>もう一度確認する</span>
+              <span>{isJa ? 'もう一度確認する' : 'Check Again'}</span>
             </button>
           </div>
         )}

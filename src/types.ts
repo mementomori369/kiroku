@@ -1,8 +1,9 @@
 export type Lang = 'ja' | 'en';
 export type FontScale = 'sm' | 'md' | 'lg' | 'xl';
 export type WindowPreset = 'standard' | 'large' | 'fullscreen';
+export type RestoreMode = 'upscale' | 'colorize' | 'both' | 'fullframe50' | 'denoise' | 'face' | 'inpaint' | 'trim' | 'straighten';
 
-export type AccentPresetId = 'amber' | 'crimson' | 'indigo' | 'sage' | 'silver' | 'custom';
+export type AccentPresetId = 'crimson' | 'scarlet' | 'amber' | 'rose' | 'violet' | 'indigo' | 'cyan' | 'sage' | 'lime' | 'silver' | 'custom';
 
 export type CropRatioId =
   | 'free'
@@ -31,6 +32,9 @@ export interface PhotoItem {
   rotation: 0 | 90 | 180 | 270;
   crop: CropRect | null;
   lastSavedPath: string | null;
+  sourcePath?: string | null;
+  history?: (string | null)[];
+  historyIndex?: number;
 }
 
 export interface Adjustments {
@@ -40,6 +44,11 @@ export interface Adjustments {
   saturation: number;
   warmth: number;
   grain: number;
+  sharpness?: number;
+  clarity?: number;
+  highlights?: number;
+  shadows?: number;
+  vignette?: number;
 }
 
 export interface EngineStatus {
@@ -47,6 +56,12 @@ export interface EngineStatus {
   binaryPath: string | null;
   modelsDir: string | null;
   engineDir: string;
+}
+
+export interface ColorizerStatus {
+  installed: boolean;
+  modelPath: string;
+  modelDir: string;
 }
 
 export interface DownloadProgress {
@@ -83,6 +98,10 @@ export interface KirokuAPI {
   checkEngineStatus: () => Promise<EngineStatus>;
   downloadEngine: () => Promise<EngineStatus>;
   onDownloadProgress: (cb: (p: DownloadProgress) => void) => () => void;
+  checkColorizerStatus: () => Promise<ColorizerStatus>;
+  selectColorizerModel: () => Promise<ColorizerStatus | null>;
+  checkFaceModelStatus: () => Promise<ColorizerStatus>;
+  selectFaceModel: () => Promise<ColorizerStatus | null>;
   checkForUpdates: () => Promise<UpdateCheckResult>;
   downloadUpdate: (payload: {
     downloadUrl: string;
@@ -95,17 +114,27 @@ export interface KirokuAPI {
     imageDataBase64: string;
     scale: 2 | 4;
     model?: 'realesrgan-x4plus' | 'realesrgan-x4plus-anime';
-  }) => Promise<{ outputPath: string }>;
+    mode?: RestoreMode;
+    strength?: number;
+    angle?: number;
+    maskDataBase64?: string;
+  }) => Promise<{ outputPath: string; usedOnnx?: boolean; trimmed?: boolean }>;
   cancelRestore: () => Promise<boolean>;
   onRestoreProgress: (cb: (p: RestoreProgress) => void) => () => void;
   saveQuick: (payload: {
     imageDataBase64: string;
     baseName: string;
+    sourcePath?: string | null;
   }) => Promise<{ saved: boolean; filePath: string }>;
   saveAs: (payload: {
     imageDataBase64: string;
     baseName: string;
   }) => Promise<{ saved: boolean; filePath: string | null }>;
+  saveOverwrite: (payload: {
+    imageDataBase64: string;
+    baseName: string;
+    sourcePath?: string | null;
+  }) => Promise<{ saved: boolean; filePath: string | null; canceled?: boolean }>;
   showInFolder: (filePath: string) => Promise<void>;
   setWindowPreset: (preset: WindowPreset) => Promise<void>;
 }

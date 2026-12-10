@@ -21,7 +21,7 @@ export function buildCssFilter(adj: Adjustments): string {
   return [
     `brightness(${adj.brightness}%)`,
     `contrast(${adj.contrast}%)`,
-    `saturate(${adj.saturation}%)`,
+    `saturate(${adj.saturation}%) `,
     warmSepia > 0 ? `sepia(${warmSepia}%)` : '',
     coolHue !== 0 ? `hue-rotate(${coolHue}deg)` : '',
   ]
@@ -134,6 +134,72 @@ export async function composeFinalBase64(params: {
       ctx.fillStyle = pattern;
       ctx.fillRect(0, 0, targetW, targetH);
       ctx.globalCompositeOperation = 'source-over';
+    }
+  }
+
+  /* KIROKU_EXPORT_PRO_FX_V2 */
+  {
+    const _sh = adjustments.sharpness ?? 0;
+    const _cl = adjustments.clarity ?? 0;
+    const _hi = adjustments.highlights ?? 0;
+    const _sd = adjustments.shadows ?? 0;
+    const _vig = adjustments.vignette ?? 0;
+
+    if (_sh !== 0 || _cl !== 0 || _hi !== 0 || _sd !== 0) {
+      const _w = canvas.width;
+      const _h = canvas.height;
+      const _imgData = ctx.getImageData(0, 0, _w, _h);
+      const _d = _imgData.data;
+
+      // 256段階トーンカーブLUT（プレビューのSVGフィルターと同一式）
+      const _lut = new Uint8Array(256);
+      const _s = _sd / 50;
+      const _hiN = _hi / 50;
+      const _c = _cl / 50;
+      for (let i = 0; i < 256; i++) {
+        const x = i / 255;
+        const wShadow = 4 * x * (1 - x) * (1 - x);
+        const wHigh = 4 * x * x * (1 - x);
+        const wMidS = Math.sin(Math.PI * (2 * x - 1)) * (4 * x * (1 - x));
+        const y = Math.max(0, Math.min(1, x + _s * 0.34 * wShadow + _hiN * 0.34 * wHigh + _c * 0.18 * wMidS));
+        _lut[i] = Math.round(y * 255);
+      }
+      for (let i = 0; i < _d.length; i += 4) {
+        _d[i] = _lut[_d[i]];
+        _d[i + 1] = _lut[_d[i + 1]];
+        _d[i + 2] = _lut[_d[i + 2]];
+      }
+
+      // 3x3 シャープネス畳み込み
+      const _sharpAmt = (_sh / 100) * 1.9 + Math.max(0, _c) * 0.45;
+      if (_sharpAmt > 0.01) {
+        const _src = new Uint8ClampedArray(_d);
+        const _center = 1 + 4 * _sharpAmt;
+        for (let y = 1; y < _h - 1; y++) {
+          const row = y * _w;
+          for (let x = 1; x < _w - 1; x++) {
+            const p = (row + x) * 4;
+            const pL = p - 4, pR = p + 4, pU = p - _w * 4, pD = p + _w * 4;
+            for (let ch = 0; ch < 3; ch++) {
+              const v = _src[p + ch] * _center - _sharpAmt * (_src[pL + ch] + _src[pR + ch] + _src[pU + ch] + _src[pD + ch]);
+              _d[p + ch] = v < 0 ? 0 : v > 255 ? 255 : v;
+            }
+          }
+        }
+      }
+      ctx.putImageData(_imgData, 0, 0);
+    }
+
+    if (_vig > 0) {
+      const _cx = canvas.width / 2;
+      const _cy = canvas.height / 2;
+      const _rad = Math.hypot(_cx, _cy);
+      const _inner = Math.max(0.12, 0.58 - (_vig / 100) * 0.38);
+      const _grad = ctx.createRadialGradient(_cx, _cy, _rad * _inner, _cx, _cy, _rad);
+      _grad.addColorStop(0, 'rgba(0,0,0,0)');
+      _grad.addColorStop(1, `rgba(0,0,0,${Math.min(0.92, (_vig / 100) * 0.88)})`);
+      ctx.fillStyle = _grad;
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
     }
   }
 

@@ -238,7 +238,7 @@ export const CompareCanvas: React.FC<Props> = ({
                     alt=""
                     draggable={false}
                     className="absolute inset-0 h-full w-full object-contain"
-                    style={{ filter: cssFilter }}
+                    style={{ filter: `${(cssFilter) || 'none'} var(--kiroku-pro-url, opacity(1))`.replace(/^none /, '')}}
                   />
                 )}
                 <img
@@ -247,7 +247,7 @@ export const CompareCanvas: React.FC<Props> = ({
                   draggable={false}
                   className="absolute inset-0 h-full w-full object-contain"
                   style={{
-                    filter: cssFilter,
+                    filter: `${(cssFilter) || 'none'} var(--kiroku-pro-url, opacity(1))`.replace(/^none /, ''),
                     opacity: hasRestored ? adjustments.blend / 100 : 1,
                   }}
                 />
@@ -264,14 +264,19 @@ export const CompareCanvas: React.FC<Props> = ({
                 )}
               </div>
             )}
+        <div
+          data-kiroku-vignette-overlay="true"
+          className="pointer-events-none absolute inset-0"
+          style={{ background: 'var(--kiroku-vignette-bg, none)' }}
+        />
 
             {!cropActive && compareMode === 'split' && (
               <>
-                <div
+                <div data-kiroku-split-track="true" data-kiroku-split-bar="true"
                   className="pointer-events-none absolute top-0 bottom-0 w-[1.5px] bg-white/85 shadow-[0_0_12px_rgba(0,0,0,0.8)]"
                   style={{ left: `${splitPos}%` }}
                 />
-                <div
+                <div data-kiroku-split-track="true" data-kiroku-split-knob="true"
                   onMouseDown={() => setDraggingSplit(true)}
                   className="absolute top-1/2 -translate-x-1/2 -translate-y-1/2 flex h-10 w-10 items-center justify-center rounded-full border-2 border-white/90 bg-zinc-950/90 text-xs font-bold text-white shadow-xl cursor-ew-resize hover:scale-110 transition"
                   style={{

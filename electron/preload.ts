@@ -30,6 +30,11 @@ contextBridge.exposeInMainWorld('kirokuAPI', {
     return () => ipcRenderer.removeListener('engine:download-progress', listener);
   },
 
+  checkColorizerStatus: () => ipcRenderer.invoke('colorizer:status'),
+  selectColorizerModel: () => ipcRenderer.invoke('colorizer:select-model'),
+  checkFaceModelStatus: () => ipcRenderer.invoke('face:status'),
+  selectFaceModel: () => ipcRenderer.invoke('face:select-model'),
+
   checkForUpdates: () => ipcRenderer.invoke('updater:check'),
   downloadUpdate: (payload: { downloadUrl: string; assetName: string }) =>
     ipcRenderer.invoke('updater:download', payload),
@@ -49,6 +54,10 @@ contextBridge.exposeInMainWorld('kirokuAPI', {
     imageDataBase64: string;
     scale: 2 | 4;
     model?: 'realesrgan-x4plus' | 'realesrgan-x4plus-anime';
+    mode?: string;
+    strength?: number;
+    angle?: number;
+    maskDataBase64?: string;
   }) => ipcRenderer.invoke('ai:restore', payload),
   cancelRestore: () => ipcRenderer.invoke('ai:cancel'),
   onRestoreProgress: (callback: (progress: RestoreProgress) => void) => {
@@ -58,10 +67,12 @@ contextBridge.exposeInMainWorld('kirokuAPI', {
     return () => ipcRenderer.removeListener('ai:restore-progress', listener);
   },
 
-  saveQuick: (payload: { imageDataBase64: string; baseName: string }) =>
+  saveQuick: (payload: { imageDataBase64: string; baseName: string; sourcePath?: string | null }) =>
     ipcRenderer.invoke('file:save-quick', payload),
   saveAs: (payload: { imageDataBase64: string; baseName: string }) =>
     ipcRenderer.invoke('file:save-as', payload),
+  saveOverwrite: (payload: { imageDataBase64: string; baseName: string; sourcePath?: string | null }) =>
+    ipcRenderer.invoke('file:save-overwrite', payload),
   showInFolder: (filePath: string) =>
     ipcRenderer.invoke('file:show-in-folder', filePath),
 

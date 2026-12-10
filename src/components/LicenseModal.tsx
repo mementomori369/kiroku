@@ -39,6 +39,12 @@ export const LicenseModal: React.FC<Props> = ({ open, onClose }) => {
             </p>
           </div>
           <div className="rounded-xl border border-white/8 bg-black/30 p-3.5">
+            <p className="font-semibold text-white">DDColor & ONNX Runtime</p>
+            <p className="mt-1 text-[11px] text-zinc-400">
+              Apache 2.0 License (DDColor / Alibaba DAMO Academy) & MIT License (ONNX Runtime / Microsoft).
+            </p>
+          </div>
+          <div className="rounded-xl border border-white/8 bg-black/30 p-3.5">
             <p className="font-semibold text-white">Electron, React, Tailwind CSS, Lucide, i18next</p>
             <p className="mt-1 text-[11px] text-zinc-400">
               MIT / ISC License — 商用利用・再配布許諾済のオープンソースソフトウェアを使用しています。
