@@ -8,9 +8,6 @@ function base64ToBuffer(dataUrl: string): Buffer {
   return Buffer.from(clean, 'base64');
 }
 
-/**
- * モード1専用：ローカル擬似奥行きマップ（Depth Map）生成
- */
 export async function generateLocalDepthMap(
   imageDataBase64: string
 ): Promise<{ depthMapBase64: string; width: number; height: number }> {
@@ -46,7 +43,6 @@ export async function generateLocalDepthMap(
       const dx = (nx - 0.5) * 1.75;
       const dy = (ny - 0.55) * 1.6;
       const centerWeight = Math.exp(-(dx * dx + dy * dy));
-
       const verticalPrior = Math.pow(ny, 1.12);
 
       rawDepth[idx] = edge * 0.38 + centerWeight * 0.35 + verticalPrior * 0.27;

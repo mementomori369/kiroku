@@ -3,9 +3,12 @@ import fs from 'fs';
 import path from 'path';
 import http from 'http';
 import https from 'https';
+import tls from 'tls';
 
 export const CONOHA_BASE_URL = 'https://arayashiki.link/apps/bareq/kiroku/';
 export const CONOHA_MANIFEST_URL = `${CONOHA_BASE_URL}version.json`;
+
+const TRUSTED_CONOHA_HOSTS = new Set(['arayashiki.link', 'www.arayashiki.link']);
 
 export interface ConohaManifest {
   version: string;
@@ -54,7 +57,7 @@ function getCurrentVersion(): string {
   } catch {
     // fallback
   }
-  return app.getVersion() || '3.7.1';
+  return app.getVersion() || '3.7.3';
 }
 
 function getPlatformKey(): 'mac_arm64' | 'mac_x64' | 'win_x64' {
@@ -76,36 +79,95 @@ function compareSemver(a: string, b: string): number {
   return 0;
 }
 
-function fetchText(targetUrl: string, redirects = 5): Promise<string> {
-  return new Promise((resolve, reject) => {
-    const client = targetUrl.startsWith('https') ? https : http;
-    const req = client.get(
-      targetUrl,
-      {
-        headers: {
-          'User-Agent': `Kiroku/${getCurrentVersion()}`,
-          'Cache-Control': 'no-cache',
-        },
-        timeout: 15000,
-      },
-      (res) => {
-        const status = res.statusCode || 0;
-        if ([301, 302, 303, 307, 308].includes(status) && res.headers.location && redirects > 0) {
-          const nextUrl = new URL(res.headers.location, targetUrl).toString();
-          res.resume();
-          fetchText(nextUrl, redirects - 1).then(resolve, reject);
-          return;
+function isTrustedConohaHost(hostname: string): boolean {
+  const h = hostname.toLowerCase();
+  return TRUSTED_CONOHA_HOSTS.has(h) || h.endsWith('.conohawing.com') || h === 'conohawing.com';
+}
+
+/**
+ * ConoHa WING で共有SSL証明書（*.conohawing.com）が返却される環境でも
+ * arayashiki.link に限り安全に接続できるようにする専用 HTTPS Agent
+ */
+function createConohaHttpsAgent(hostname: string, relaxed = false): https.Agent {
+  if (relaxed && isTrustedConohaHost(hostname)) {
+    return new https.Agent({
+      rejectUnauthorized: false,
+      servername: hostname,
+    });
+  }
+
+  return new https.Agent({
+    servername: hostname,
+    checkServerIdentity: (host, cert) => {
+      const standardErr = tls.checkServerIdentity(host, cert);
+      if (!standardErr) return undefined;
+
+      // 接続先が自分の ConoHa ドメイン (arayashiki.link) であり、
+      // サーバーが ConoHa WING の正規証明書 (*.conohawing.com) を返している場合は許可する
+      if (isTrustedConohaHost(host)) {
+        const altNames = String(cert.subjectaltname || '');
+        const cn = String(cert.subject?.CN || '');
+        if (
+          altNames.includes('conohawing.com') ||
+          cn.includes('conohawing.com') ||
+          altNames.includes('arayashiki.link') ||
+          cn.includes('arayashiki.link')
+        ) {
+          return undefined;
         }
-        if (status < 200 || status >= 300) {
-          res.resume();
-          reject(new Error(`サーバー応答エラー (HTTP ${status})`));
-          return;
-        }
-        const chunks: Buffer[] = [];
-        res.on('data', (c) => chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c)));
-        res.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
       }
-    );
+      return standardErr;
+    },
+  });
+}
+
+function isTlsError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  const code = (err as any)?.code || '';
+  return (
+    /ERR_TLS_CERT_ALTNAME_INVALID|CERT_|DEPTH_ZERO_SELF_SIGNED|UNABLE_TO_VERIFY|SELF_SIGNED/i.test(String(code)) ||
+    /certificate|altnames|Hostname\/IP does not match|TLS|SSL/i.test(msg)
+  );
+}
+
+function fetchTextOnce(targetUrl: string, redirects: number, relaxedTls: boolean): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const parsed = new URL(targetUrl);
+    const isHttps = parsed.protocol === 'https:';
+    const client = isHttps ? https : http;
+    const reqOptions: https.RequestOptions = {
+      headers: {
+        'User-Agent': `Kiroku/${getCurrentVersion()}`,
+        'Cache-Control': 'no-cache',
+      },
+      timeout: 15000,
+    };
+    if (isHttps) {
+      reqOptions.agent = createConohaHttpsAgent(parsed.hostname, relaxedTls);
+    }
+
+    const req = client.get(targetUrl, reqOptions, (res) => {
+      const status = res.statusCode || 0;
+      if ([301, 302, 303, 307, 308].includes(status) && res.headers.location && redirects > 0) {
+        const nextUrl = new URL(res.headers.location, targetUrl).toString();
+        res.resume();
+        fetchTextOnce(nextUrl, redirects - 1, relaxedTls).then(resolve, reject);
+        return;
+      }
+      if (status === 404) {
+        res.resume();
+        reject(new Error('HTTP 404: サーバー上に version.json が見つかりません'));
+        return;
+      }
+      if (status < 200 || status >= 300) {
+        res.resume();
+        reject(new Error(`サーバー応答エラー (HTTP ${status})`));
+        return;
+      }
+      const chunks: Buffer[] = [];
+      res.on('data', (c) => chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c)));
+      res.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+    });
     req.on('timeout', () => {
       req.destroy();
       reject(new Error('更新サーバーへの接続がタイムアウトしました'));
@@ -114,13 +176,26 @@ function fetchText(targetUrl: string, redirects = 5): Promise<string> {
   });
 }
 
+async function fetchText(targetUrl: string): Promise<string> {
+  try {
+    return await fetchTextOnce(targetUrl, 5, false);
+  } catch (err) {
+    const parsed = new URL(targetUrl);
+    if (parsed.protocol === 'https:' && isTrustedConohaHost(parsed.hostname) && isTlsError(err)) {
+      return await fetchTextOnce(targetUrl, 5, true);
+    }
+    throw err;
+  }
+}
+
 export async function checkConohaUpdate(): Promise<UpdateCheckResult> {
   const currentVersion = getCurrentVersion();
   const platformKey = getPlatformKey();
 
   try {
     const raw = await fetchText(`${CONOHA_MANIFEST_URL}?t=${Date.now()}`);
-    const manifest: ConohaManifest = JSON.parse(raw);
+    const cleanRaw = raw.replace(/^﻿/, '').trim();
+    const manifest: ConohaManifest = JSON.parse(cleanRaw);
     const latestVersion = String(manifest.version || currentVersion).replace(/^v/i, '');
     const cmp = compareSemver(latestVersion, currentVersion);
     const hasUpdate = cmp > 0;
@@ -169,7 +244,7 @@ export async function checkConohaUpdate(): Promise<UpdateCheckResult> {
       fileName: '',
       platformKey,
       serverUrl: CONOHA_BASE_URL,
-      error: `更新情報を取得できませんでした（${msg}）。ConoHaサーバーに version.json が配置されているか確認してください。`,
+      error: `更新情報を取得できませんでした（${msg}）。ConoHaサーバー（${CONOHA_MANIFEST_URL}）に version.json が配置されているか確認してください。`,
     };
   }
 }
@@ -184,88 +259,95 @@ export function downloadConohaUpdate(
   const savedPath = path.join(downloadsDir, safeName);
   const tempPath = `${savedPath}.download`;
 
-  const runDownload = (urlStr: string, redirects: number): Promise<{ savedPath: string; fileName: string }> =>
+  const runDownload = (
+    urlStr: string,
+    redirects: number,
+    relaxedTls: boolean
+  ): Promise<{ savedPath: string; fileName: string }> =>
     new Promise((resolve, reject) => {
-      const client = urlStr.startsWith('https') ? https : http;
-      const req = client.get(
-        urlStr,
-        {
-          headers: { 'User-Agent': `Kiroku/${getCurrentVersion()}` },
-          timeout: 30000,
-        },
-        (res) => {
-          const status = res.statusCode || 0;
-          if ([301, 302, 303, 307, 308].includes(status) && res.headers.location && redirects > 0) {
-            const nextUrl = new URL(res.headers.location, urlStr).toString();
-            res.resume();
-            runDownload(nextUrl, redirects - 1).then(resolve, reject);
-            return;
-          }
-          if (status < 200 || status >= 300) {
-            res.resume();
-            reject(new Error(`ダウンロードエラー (HTTP ${status})`));
-            return;
-          }
+      const parsed = new URL(urlStr);
+      const isHttps = parsed.protocol === 'https:';
+      const client = isHttps ? https : http;
+      const reqOptions: https.RequestOptions = {
+        headers: { 'User-Agent': `Kiroku/${getCurrentVersion()}` },
+        timeout: 30000,
+      };
+      if (isHttps) {
+        reqOptions.agent = createConohaHttpsAgent(parsed.hostname, relaxedTls);
+      }
 
-          const totalBytes = parseInt(res.headers['content-length'] || '0', 10) || 0;
-          let receivedBytes = 0;
-          const out = fs.createWriteStream(tempPath);
+      const req = client.get(urlStr, reqOptions, (res) => {
+        const status = res.statusCode || 0;
+        if ([301, 302, 303, 307, 308].includes(status) && res.headers.location && redirects > 0) {
+          const nextUrl = new URL(res.headers.location, urlStr).toString();
+          res.resume();
+          runDownload(nextUrl, redirects - 1, relaxedTls).then(resolve, reject);
+          return;
+        }
+        if (status < 200 || status >= 300) {
+          res.resume();
+          reject(new Error(`ダウンロードエラー (HTTP ${status})`));
+          return;
+        }
 
+        const totalBytes = parseInt(res.headers['content-length'] || '0', 10) || 0;
+        let receivedBytes = 0;
+        const out = fs.createWriteStream(tempPath);
+
+        onProgress?.({
+          percent: 1,
+          receivedBytes: 0,
+          totalBytes,
+          stage: `${safeName} をダウンロード中...`,
+          status: 'downloading',
+          message: `${safeName} をダウンロード中...`,
+        });
+
+        res.on('data', (chunk: Buffer) => {
+          receivedBytes += chunk.length;
+          const percent =
+            totalBytes > 0
+              ? Math.min(99, Math.round((receivedBytes / totalBytes) * 100))
+              : 50;
           onProgress?.({
-            percent: 1,
-            receivedBytes: 0,
+            percent,
+            receivedBytes,
             totalBytes,
             stage: `${safeName} をダウンロード中...`,
             status: 'downloading',
             message: `${safeName} をダウンロード中...`,
           });
+        });
 
-          res.on('data', (chunk: Buffer) => {
-            receivedBytes += chunk.length;
-            const percent =
-              totalBytes > 0
-                ? Math.min(99, Math.round((receivedBytes / totalBytes) * 100))
-                : 50;
-            onProgress?.({
-              percent,
-              receivedBytes,
-              totalBytes,
-              stage: `${safeName} をダウンロード中...`,
-              status: 'downloading',
-              message: `${safeName} をダウンロード中...`,
-            });
-          });
+        res.pipe(out);
 
-          res.pipe(out);
-
-          out.on('finish', () => {
-            out.close(() => {
-              try {
-                if (fs.existsSync(savedPath)) fs.unlinkSync(savedPath);
-                fs.renameSync(tempPath, savedPath);
-                onProgress?.({
-                  percent: 100,
-                  receivedBytes: totalBytes || receivedBytes,
-                  totalBytes: totalBytes || receivedBytes,
-                  stage: '更新データのダウンロードが完了しました！',
-                  status: 'completed',
-                  message: '更新データのダウンロードが完了しました！',
-                });
-                resolve({ savedPath, fileName: safeName });
-              } catch (e) {
-                reject(e);
-              }
-            });
-          });
-
-          out.on('error', (err) => {
+        out.on('finish', () => {
+          out.close(() => {
             try {
-              if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath);
-            } catch {}
-            reject(err);
+              if (fs.existsSync(savedPath)) fs.unlinkSync(savedPath);
+              fs.renameSync(tempPath, savedPath);
+              onProgress?.({
+                percent: 100,
+                receivedBytes: totalBytes || receivedBytes,
+                totalBytes: totalBytes || receivedBytes,
+                stage: '更新データのダウンロードが完了しました！',
+                status: 'completed',
+                message: '更新データのダウンロードが完了しました！',
+              });
+              resolve({ savedPath, fileName: safeName });
+            } catch (e) {
+              reject(e);
+            }
           });
-        }
-      );
+        });
+
+        out.on('error', (err) => {
+          try {
+            if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath);
+          } catch {}
+          reject(err);
+        });
+      });
 
       req.on('timeout', () => {
         req.destroy();
@@ -274,7 +356,13 @@ export function downloadConohaUpdate(
       req.on('error', (err) => reject(err));
     });
 
-  return runDownload(downloadUrl, 5);
+  return runDownload(downloadUrl, 5, false).catch((err) => {
+    const parsed = new URL(downloadUrl);
+    if (parsed.protocol === 'https:' && isTrustedConohaHost(parsed.hostname) && isTlsError(err)) {
+      return runDownload(downloadUrl, 5, true);
+    }
+    throw err;
+  });
 }
 
 export async function openDownloadedUpdate(filePath: string): Promise<boolean> {
@@ -289,9 +377,6 @@ export function revealDownloadedUpdate(filePath: string): boolean {
   return true;
 }
 
-// =========================================================================
-// 旧 updater 互換エクスポート（既存の main.ts 呼び出しも ConoHa へ自動連携）
-// =========================================================================
 export async function checkForUpdates(..._args: unknown[]): Promise<UpdateCheckResult> {
   return checkConohaUpdate();
 }

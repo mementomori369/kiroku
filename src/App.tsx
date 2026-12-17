@@ -1153,7 +1153,8 @@ export default function App() {
             <button
               type="button"
               data-kiroku-update-btn="true"
-              onClick={() => setUpdateModalOpen(true)}
+              style={{ WebkitAppRegion: 'no-drag' } as React.CSSProperties}
+              onClick={(e) => { e.stopPropagation(); setUpdateModalOpen(true); }}
               title="ConoHaサーバーから最新バージョンを確認・更新"
               className="relative inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.06] px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:bg-white/15 cursor-pointer transition-colors"
             >
@@ -1931,6 +1932,26 @@ export default function App() {
           </button>
         </div>
       </footer>
+
+      {updateModalOpen && (
+        <UpdateModal
+          lang={lang}
+          initialResult={updateInfo}
+          onResultChange={setUpdateInfo}
+          onClose={() => setUpdateModalOpen(false)}
+        />
+      )}
+
+      {videoModalOpen && activePhoto && videoSourceBase64 && (
+        <VideoModal
+          imageDataBase64={videoSourceBase64}
+          baseName={activePhoto.name}
+          sourcePath={activePhoto.sourcePath}
+          lang={lang}
+          onClose={() => setVideoModalOpen(false)}
+          onSavedToast={(msg, savedPath) => showToast(msg, savedPath)}
+        />
+      )}
 
       {repairOpen && activePhoto && (
         <RepairModal

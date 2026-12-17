@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   CheckCircle2,
   Eye,
@@ -21,6 +22,8 @@ interface VideoModalProps {
 
 type MotionPreset = 'dollyIn' | 'orbit3d' | 'breathe' | 'panSlow' | 'dollyOut';
 
+const NO_DRAG_STYLE = { WebkitAppRegion: 'no-drag' } as React.CSSProperties;
+
 const MOTION_PRESETS: { id: MotionPreset; labelJa: string; labelEn: string; descJa: string }[] = [
   { id: 'dollyIn', labelJa: 'ゆっくり寄り', labelEn: 'Dolly In', descJa: '被写体へ映画のように静かに寄る' },
   { id: 'orbit3d', labelJa: '立体スイング', labelEn: '3D Orbit', descJa: '手前と背景の奥行き差を際立たせる' },
@@ -37,6 +40,7 @@ export const VideoModal: React.FC<VideoModalProps> = ({
   onClose,
   onSavedToast,
 }) => {
+  const [closedLocally, setClosedLocally] = useState(false);
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const depthPixelsRef = useRef<{ data: Uint8ClampedArray; w: number; h: number } | null>(null);
   const srcPixelsRef = useRef<{ data: Uint8ClampedArray; w: number; h: number } | null>(null);
@@ -55,6 +59,31 @@ export const VideoModal: React.FC<VideoModalProps> = ({
   const [recordPercent, setRecordPercent] = useState<number>(0);
   const [savedVideoPath, setSavedVideoPath] = useState<string | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
+
+  const handleClose = useCallback(
+    (e?: React.SyntheticEvent) => {
+      if (e) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+      if (rafRef.current) cancelAnimationFrame(rafRef.current);
+      setClosedLocally(true);
+      onClose();
+    },
+    [onClose]
+  );
+
+  useEffect(() => {
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape' && !isRecording) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        handleClose();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [handleClose, isRecording]);
 
   useEffect(() => {
     let cancelled = false;
@@ -239,7 +268,7 @@ export const VideoModal: React.FC<VideoModalProps> = ({
   };
 
   useEffect(() => {
-    if (preparingDepth || !isPlaying || isRecording || showDepthMap) return;
+    if (preparingDepth || !isPlaying || isRecording || showDepthMap || closedLocally) return;
     const start = performance.now();
     const tick = (now: number) => {
       const elapsed = (now - start) / 1000;
@@ -251,7 +280,7 @@ export const VideoModal: React.FC<VideoModalProps> = ({
     return () => {
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
     };
-  }, [preparingDepth, isPlaying, isRecording, showDepthMap, motion, durationSec, intensity, lightMotes]);
+  }, [preparingDepth, isPlaying, isRecording, showDepthMap, closedLocally, motion, durationSec, intensity, lightMotes]);
 
   const handleExportVideo = async (askDialog: boolean) => {
     const canvas = canvasRef.current;
@@ -338,9 +367,21 @@ export const VideoModal: React.FC<VideoModalProps> = ({
     }
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-5">
-      <div className="flex h-full max-h-[90vh] w-full max-w-[1000px] flex-col overflow-hidden rounded-2xl border border-white/12 bg-[#121319] shadow-2xl">
+  if (closedLocally) return null;
+
+  const modalContent = (
+    <div
+      style={NO_DRAG_STYLE}
+      onClick={(e) => {
+        if (e.target === e.currentTarget && !isRecording) handleClose(e);
+      }}
+      className="fixed inset-0 z-[99999] flex items-center justify-center bg-black/80 backdrop-blur-md p-5"
+    >
+      <div
+        style={NO_DRAG_STYLE}
+        onClick={(e) => e.stopPropagation()}
+        className="flex h-full max-h-[90vh] w-full max-w-[1000px] flex-col overflow-hidden rounded-2xl border border-white/12 bg-[#121319] shadow-2xl"
+      >
         <div className="flex items-center justify-between border-b border-white/10 px-5 py-3.5">
           <div className="flex items-center gap-2.5">
             <Film className="h-4 w-4" style={{ color: 'var(--accent)' }} />
@@ -359,9 +400,10 @@ export const VideoModal: React.FC<VideoModalProps> = ({
           </div>
           <button
             type="button"
-            onClick={onClose}
-            disabled={isRecording}
-            className="rounded-lg p-1.5 text-zinc-400 hover:bg-white/10 hover:text-white disabled:opacity-40 cursor-pointer"
+            style={NO_DRAG_STYLE}
+            onClick={handleClose}
+            aria-label="閉じる"
+            className="rounded-lg p-1.5 text-zinc-400 hover:bg-white/15 hover:text-white cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
@@ -398,6 +440,7 @@ export const VideoModal: React.FC<VideoModalProps> = ({
             {!preparingDepth && depthPreviewUrl && !isRecording && (
               <button
                 type="button"
+                style={NO_DRAG_STYLE}
                 onClick={() => setShowDepthMap((v) => !v)}
                 className="absolute bottom-4 left-4 inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-black/65 px-2.5 py-1.5 text-[11px] text-zinc-200 hover:bg-black/85 cursor-pointer backdrop-blur-sm"
               >
@@ -431,6 +474,7 @@ export const VideoModal: React.FC<VideoModalProps> = ({
                   <button
                     key={p.id}
                     type="button"
+                    style={NO_DRAG_STYLE}
                     disabled={isRecording}
                     onClick={() => {
                       setShowDepthMap(false);
@@ -467,6 +511,7 @@ export const VideoModal: React.FC<VideoModalProps> = ({
                   <button
                     key={s}
                     type="button"
+                    style={NO_DRAG_STYLE}
                     disabled={isRecording}
                     onClick={() => setDurationSec(s)}
                     className={`rounded-lg py-1.5 text-xs font-semibold cursor-pointer ${
@@ -509,6 +554,7 @@ export const VideoModal: React.FC<VideoModalProps> = ({
 
             <button
               type="button"
+              style={NO_DRAG_STYLE}
               onClick={() => {
                 setShowDepthMap(false);
                 setIsPlaying((v) => !v);
@@ -523,6 +569,7 @@ export const VideoModal: React.FC<VideoModalProps> = ({
             <div className="flex flex-col gap-1.5 pt-1">
               <button
                 type="button"
+                style={NO_DRAG_STYLE}
                 disabled={preparingDepth || isRecording}
                 onClick={() => handleExportVideo(false)}
                 className="kiroku-btn-primary inline-flex items-center justify-center gap-1.5 rounded-xl py-2.5 text-xs font-bold disabled:opacity-40 cursor-pointer"
@@ -532,6 +579,7 @@ export const VideoModal: React.FC<VideoModalProps> = ({
               </button>
               <button
                 type="button"
+                style={NO_DRAG_STYLE}
                 disabled={preparingDepth || isRecording}
                 onClick={() => handleExportVideo(true)}
                 className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/12 bg-white/[0.04] py-2 text-[11px] text-zinc-300 hover:bg-white/10 disabled:opacity-40 cursor-pointer"
@@ -554,6 +602,7 @@ export const VideoModal: React.FC<VideoModalProps> = ({
                 </div>
                 <button
                   type="button"
+                  style={NO_DRAG_STYLE}
                   onClick={() => window.kirokuAPI?.revealDownloadedUpdate(savedVideoPath)}
                   className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/15 bg-white/10 py-1.5 text-xs text-white hover:bg-white/20 cursor-pointer"
                 >
@@ -567,4 +616,6 @@ export const VideoModal: React.FC<VideoModalProps> = ({
       </div>
     </div>
   );
+
+  return createPortal(modalContent, document.body);
 };

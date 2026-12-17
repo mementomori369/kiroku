@@ -1,4 +1,5 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   AlertCircle,
   CheckCircle2,
@@ -16,6 +17,8 @@ interface UpdateModalProps {
   onClose: () => void;
 }
 
+const NO_DRAG_STYLE = { WebkitAppRegion: 'no-drag' } as React.CSSProperties;
+
 function formatMB(bytes: number): string {
   if (!bytes || bytes <= 0) return '0.0 MB';
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
@@ -27,37 +30,69 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
   onResultChange,
   onClose,
 }) => {
+  const [closedLocally, setClosedLocally] = useState(false);
   const [checking, setChecking] = useState(false);
   const [result, setResult] = useState<UpdateCheckResult | null>(initialResult);
   const [downloading, setDownloading] = useState(false);
   const [progress, setProgress] = useState<UpdateDownloadProgress | null>(null);
   const [downloadedPath, setDownloadedPath] = useState<string | null>(null);
   const [downloadError, setDownloadError] = useState<string | null>(null);
+  const mountedRef = useRef(true);
 
-  const runCheck = async () => {
+  const handleClose = useCallback(
+    (e?: React.SyntheticEvent) => {
+      if (e) {
+        e.preventDefault();
+        e.stopPropagation();
+      }
+      setClosedLocally(true);
+      onClose();
+    },
+    [onClose]
+  );
+
+  const runCheck = useCallback(async () => {
     if (!window.kirokuAPI?.checkConohaUpdate) return;
     setChecking(true);
     setDownloadError(null);
     try {
       const res = await window.kirokuAPI.checkConohaUpdate();
+      if (!mountedRef.current) return;
       setResult(res);
       onResultChange(res);
+    } catch (err) {
+      if (!mountedRef.current) return;
+      const msg = err instanceof Error ? err.message : String(err);
+      setDownloadError(msg);
     } finally {
-      setChecking(false);
+      if (mountedRef.current) setChecking(false);
     }
-  };
+  }, [onResultChange]);
 
   useEffect(() => {
+    mountedRef.current = true;
     runCheck();
     const unsub = window.kirokuAPI?.onUpdateProgress?.((p) => {
-      setProgress(p);
+      if (mountedRef.current) setProgress(p);
     });
-    return () => {
-      unsub?.();
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') {
+        ev.preventDefault();
+        ev.stopPropagation();
+        handleClose();
+      }
     };
-  }, []);
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => {
+      mountedRef.current = false;
+      unsub?.();
+      window.removeEventListener('keydown', onKeyDown, true);
+    };
+  }, [runCheck, handleClose]);
 
-  const handleDownload = async () => {
+  const handleDownload = async (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
     if (!result?.downloadUrl || !window.kirokuAPI?.downloadConohaUpdate) return;
     setDownloading(true);
     setDownloadError(null);
@@ -73,13 +108,17 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
         result.downloadUrl,
         result.fileName
       );
+      if (!mountedRef.current) return;
       setDownloadedPath(res.savedPath);
     } catch (err) {
+      if (!mountedRef.current) return;
       setDownloadError(err instanceof Error ? err.message : String(err));
     } finally {
-      setDownloading(false);
+      if (mountedRef.current) setDownloading(false);
     }
   };
+
+  if (closedLocally) return null;
 
   const platformLabel =
     result?.platformKey === 'mac_arm64'
@@ -88,9 +127,19 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
         ? 'macOS (Intel)'
         : 'Windows (ZIP版)';
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-md p-4">
-      <div className="w-full max-w-[520px] overflow-hidden rounded-2xl border border-white/12 bg-[#12131a] shadow-2xl">
+  const modalContent = (
+    <div
+      style={NO_DRAG_STYLE}
+      onClick={(e) => {
+        if (e.target === e.currentTarget) handleClose(e);
+      }}
+      className="fixed inset-0 z-[99999] flex items-center justify-center bg-black/75 backdrop-blur-md p-4 select-none"
+    >
+      <div
+        style={NO_DRAG_STYLE}
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-[520px] overflow-hidden rounded-2xl border border-white/12 bg-[#12131a] shadow-2xl"
+      >
         <div className="flex items-center justify-between border-b border-white/10 px-5 py-3.5">
           <div className="flex items-center gap-2">
             <RefreshCw
@@ -103,9 +152,10 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
           </div>
           <button
             type="button"
-            onClick={onClose}
-            disabled={downloading}
-            className="rounded-lg p-1.5 text-zinc-400 hover:bg-white/10 hover:text-white disabled:opacity-40 cursor-pointer"
+            style={NO_DRAG_STYLE}
+            onClick={handleClose}
+            aria-label="閉じる"
+            className="rounded-lg p-1.5 text-zinc-400 hover:bg-white/15 hover:text-white cursor-pointer"
           >
             <X className="h-4 w-4" />
           </button>
@@ -118,7 +168,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
                 {lang === 'ja' ? '現在のバージョン' : 'Current Version'}
               </span>
               <span className="font-mono font-semibold text-white">
-                v{result?.currentVersion || '3.7.1'}
+                v{result?.currentVersion || '3.7.3'}
               </span>
             </div>
             <div className="flex items-center justify-between">
@@ -155,7 +205,9 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
                 <span className="font-semibold">
                   {lang === 'ja' ? '更新チェックに失敗しました' : 'Update check failed'}
                 </span>
-                <span className="text-amber-100/80 leading-relaxed">{result.error}</span>
+                <span className="text-amber-100/80 leading-relaxed select-text">
+                  {result.error}
+                </span>
               </div>
             </div>
           )}
@@ -227,7 +279,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
           {downloadError && (
             <div className="flex items-start gap-2 rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-200">
               <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-red-400" />
-              <span>{downloadError}</span>
+              <span className="select-text">{downloadError}</span>
             </div>
           )}
 
@@ -241,10 +293,13 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
                     : 'Update downloaded successfully!'}
                 </span>
               </div>
-              <p className="text-[11px] text-zinc-300 break-all font-mono">{downloadedPath}</p>
+              <p className="text-[11px] text-zinc-300 break-all font-mono select-text">
+                {downloadedPath}
+              </p>
               <div className="flex items-center gap-2">
                 <button
                   type="button"
+                  style={NO_DRAG_STYLE}
                   onClick={() => window.kirokuAPI?.openDownloadedUpdate(downloadedPath)}
                   className="kiroku-btn-primary flex-1 rounded-xl py-2 text-xs font-bold cursor-pointer"
                 >
@@ -252,6 +307,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
                 </button>
                 <button
                   type="button"
+                  style={NO_DRAG_STYLE}
                   onClick={() => window.kirokuAPI?.revealDownloadedUpdate(downloadedPath)}
                   className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs text-zinc-200 hover:bg-white/10 cursor-pointer"
                 >
@@ -266,8 +322,12 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
         <div className="flex items-center justify-between border-t border-white/10 bg-black/30 px-5 py-3">
           <button
             type="button"
+            style={NO_DRAG_STYLE}
             disabled={checking || downloading}
-            onClick={runCheck}
+            onClick={(e) => {
+              e.stopPropagation();
+              runCheck();
+            }}
             className="inline-flex items-center gap-1.5 rounded-xl border border-white/12 bg-white/5 px-3.5 py-2 text-xs text-zinc-200 hover:bg-white/10 disabled:opacity-40 cursor-pointer"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${checking ? 'animate-spin' : ''}`} />
@@ -278,6 +338,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
             {result?.ok && result.hasUpdate && !downloadedPath && (
               <button
                 type="button"
+                style={NO_DRAG_STYLE}
                 disabled={downloading}
                 onClick={handleDownload}
                 className="kiroku-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold disabled:opacity-40 cursor-pointer"
@@ -296,9 +357,9 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
             )}
             <button
               type="button"
-              disabled={downloading}
-              onClick={onClose}
-              className="rounded-xl border border-white/12 bg-white/5 px-4 py-2 text-xs text-zinc-300 hover:bg-white/10 disabled:opacity-40 cursor-pointer"
+              style={NO_DRAG_STYLE}
+              onClick={handleClose}
+              className="rounded-xl border border-white/12 bg-white/5 px-4 py-2 text-xs text-zinc-200 hover:bg-white/15 cursor-pointer"
             >
               {lang === 'ja' ? '閉じる' : 'Close'}
             </button>
@@ -307,4 +368,6 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
       </div>
     </div>
   );
+
+  return createPortal(modalContent, document.body);
 };
