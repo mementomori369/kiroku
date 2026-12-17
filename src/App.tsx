@@ -1937,6 +1937,10 @@ export default function App() {
 
       
 
+      
+
+      
+
       {updateModalOpen && (
         <UpdateModal
           lang={lang}

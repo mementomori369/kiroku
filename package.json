@@ -1,6 +1,6 @@
 {
   "name": "kiroku",
-  "version": "3.7.3",
+  "version": "3.7.4",
   "description": "AI-powered local photo restoration desktop app",
   "main": "dist-electron/main.js",
   "scripts": {

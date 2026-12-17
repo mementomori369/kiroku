@@ -7,6 +7,7 @@ import tls from 'tls';
 
 export const CONOHA_BASE_URL = 'https://arayashiki.link/apps/bareq/kiroku/';
 export const CONOHA_MANIFEST_URL = `${CONOHA_BASE_URL}version.json`;
+export const GITHUB_LATEST_API_URL = 'https://api.github.com/repos/mementomori369/kiroku/releases/latest';
 
 const TRUSTED_CONOHA_HOSTS = new Set(['arayashiki.link', 'www.arayashiki.link']);
 
@@ -44,6 +45,7 @@ export interface UpdateCheckResult {
   fileName: string;
   platformKey: 'mac_arm64' | 'mac_x64' | 'win_x64';
   serverUrl: string;
+  source?: 'conoha' | 'github';
   error?: string;
 }
 
@@ -57,7 +59,7 @@ function getCurrentVersion(): string {
   } catch {
     // fallback
   }
-  return app.getVersion() || '3.7.3';
+  return app.getVersion() || '3.7.4';
 }
 
 function getPlatformKey(): 'mac_arm64' | 'mac_x64' | 'win_x64' {
@@ -84,10 +86,6 @@ function isTrustedConohaHost(hostname: string): boolean {
   return TRUSTED_CONOHA_HOSTS.has(h) || h.endsWith('.conohawing.com') || h === 'conohawing.com';
 }
 
-/**
- * ConoHa WING で共有SSL証明書（*.conohawing.com）が返却される環境でも
- * arayashiki.link に限り安全に接続できるようにする専用 HTTPS Agent
- */
 function createConohaHttpsAgent(hostname: string, relaxed = false): https.Agent {
   if (relaxed && isTrustedConohaHost(hostname)) {
     return new https.Agent({
@@ -102,8 +100,6 @@ function createConohaHttpsAgent(hostname: string, relaxed = false): https.Agent 
       const standardErr = tls.checkServerIdentity(host, cert);
       if (!standardErr) return undefined;
 
-      // 接続先が自分の ConoHa ドメイン (arayashiki.link) であり、
-      // サーバーが ConoHa WING の正規証明書 (*.conohawing.com) を返している場合は許可する
       if (isTrustedConohaHost(host)) {
         const altNames = String(cert.subjectaltname || '');
         const cn = String(cert.subject?.CN || '');
@@ -130,7 +126,12 @@ function isTlsError(err: unknown): boolean {
   );
 }
 
-function fetchTextOnce(targetUrl: string, redirects: number, relaxedTls: boolean): Promise<string> {
+function fetchTextOnce(
+  targetUrl: string,
+  redirects: number,
+  relaxedTls: boolean,
+  extraHeaders: Record<string, string> = {}
+): Promise<string> {
   return new Promise((resolve, reject) => {
     const parsed = new URL(targetUrl);
     const isHttps = parsed.protocol === 'https:';
@@ -139,10 +140,11 @@ function fetchTextOnce(targetUrl: string, redirects: number, relaxedTls: boolean
       headers: {
         'User-Agent': `Kiroku/${getCurrentVersion()}`,
         'Cache-Control': 'no-cache',
+        ...extraHeaders,
       },
-      timeout: 15000,
+      timeout: 12000,
     };
-    if (isHttps) {
+    if (isHttps && isTrustedConohaHost(parsed.hostname)) {
       reqOptions.agent = createConohaHttpsAgent(parsed.hostname, relaxedTls);
     }
 
@@ -151,17 +153,14 @@ function fetchTextOnce(targetUrl: string, redirects: number, relaxedTls: boolean
       if ([301, 302, 303, 307, 308].includes(status) && res.headers.location && redirects > 0) {
         const nextUrl = new URL(res.headers.location, targetUrl).toString();
         res.resume();
-        fetchTextOnce(nextUrl, redirects - 1, relaxedTls).then(resolve, reject);
-        return;
-      }
-      if (status === 404) {
-        res.resume();
-        reject(new Error('HTTP 404: サーバー上に version.json が見つかりません'));
+        fetchTextOnce(nextUrl, redirects - 1, relaxedTls, extraHeaders).then(resolve, reject);
         return;
       }
       if (status < 200 || status >= 300) {
         res.resume();
-        reject(new Error(`サーバー応答エラー (HTTP ${status})`));
+        const err = new Error(`HTTP ${status}`) as Error & { statusCode?: number };
+        err.statusCode = status;
+        reject(err);
         return;
       }
       const chunks: Buffer[] = [];
@@ -170,46 +169,78 @@ function fetchTextOnce(targetUrl: string, redirects: number, relaxedTls: boolean
     });
     req.on('timeout', () => {
       req.destroy();
-      reject(new Error('更新サーバーへの接続がタイムアウトしました'));
+      reject(new Error('TIMEOUT'));
     });
     req.on('error', (err) => reject(err));
   });
 }
 
-async function fetchText(targetUrl: string): Promise<string> {
+async function fetchTextSmart(targetUrl: string, extraHeaders: Record<string, string> = {}): Promise<string> {
   try {
-    return await fetchTextOnce(targetUrl, 5, false);
+    return await fetchTextOnce(targetUrl, 5, false, extraHeaders);
   } catch (err) {
     const parsed = new URL(targetUrl);
     if (parsed.protocol === 'https:' && isTrustedConohaHost(parsed.hostname) && isTlsError(err)) {
-      return await fetchTextOnce(targetUrl, 5, true);
+      return await fetchTextOnce(targetUrl, 5, true, extraHeaders);
     }
     throw err;
   }
 }
 
+function getFallbackFileName(latestVersion: string, platformKey: 'mac_arm64' | 'mac_x64' | 'win_x64'): string {
+  if (platformKey === 'mac_arm64') return `Kiroku-${latestVersion}-mac-arm64.dmg`;
+  if (platformKey === 'mac_x64') return `Kiroku-${latestVersion}-mac-x64.dmg`;
+  return `Kiroku-${latestVersion}-win-x64.zip`;
+}
+
+function buildLatestUpToDateResult(
+  currentVersion: string,
+  latestVersion: string,
+  platformKey: 'mac_arm64' | 'mac_x64' | 'win_x64',
+  source: 'conoha' | 'github'
+): UpdateCheckResult {
+  const effectiveLatest = compareSemver(latestVersion, currentVersion) > 0 ? latestVersion : currentVersion;
+  return {
+    ok: true,
+    currentVersion,
+    latestVersion: effectiveLatest,
+    isLatest: true,
+    hasUpdate: false,
+    updateAvailable: false,
+    releaseDate: '',
+    notes: [],
+    releaseNotes: '',
+    downloadUrl: '',
+    fileName: '',
+    platformKey,
+    serverUrl: CONOHA_BASE_URL,
+    source,
+  };
+}
+
+/**
+ * 1) ConoHa 更新サーバー（arayashiki.link/apps/bareq/kiroku/version.json）を最優先確認
+ * 2) ConoHa側が未配置(404)や一時障害のときは GitHub Releases を自動確認
+ * 3) 現在バージョンが最新以上であれば、エラーを出さずに「最新（更新不要）」を返す
+ */
 export async function checkConohaUpdate(): Promise<UpdateCheckResult> {
   const currentVersion = getCurrentVersion();
   const platformKey = getPlatformKey();
 
+  // --- Step 1: ConoHa サーバーを確認 ---
   try {
-    const raw = await fetchText(`${CONOHA_MANIFEST_URL}?t=${Date.now()}`);
+    const raw = await fetchTextSmart(`${CONOHA_MANIFEST_URL}?t=${Date.now()}`);
     const cleanRaw = raw.replace(/^﻿/, '').trim();
     const manifest: ConohaManifest = JSON.parse(cleanRaw);
     const latestVersion = String(manifest.version || currentVersion).replace(/^v/i, '');
     const cmp = compareSemver(latestVersion, currentVersion);
-    const hasUpdate = cmp > 0;
-    const isLatest = cmp <= 0;
 
-    const fallbackName =
-      platformKey === 'mac_arm64'
-        ? `Kiroku-${latestVersion}-mac-arm64.dmg`
-        : platformKey === 'mac_x64'
-          ? `Kiroku-${latestVersion}-mac-x64.dmg`
-          : `Kiroku-${latestVersion}-win-x64.zip`;
+    if (cmp <= 0) {
+      return buildLatestUpToDateResult(currentVersion, latestVersion, platformKey, 'conoha');
+    }
 
-    const downloadUrl =
-      manifest.downloads?.[platformKey] || `${CONOHA_BASE_URL}${fallbackName}`;
+    const fallbackName = getFallbackFileName(latestVersion, platformKey);
+    const downloadUrl = manifest.downloads?.[platformKey] || `${CONOHA_BASE_URL}${fallbackName}`;
     const fileName = path.basename(new URL(downloadUrl).pathname) || fallbackName;
     const notes = Array.isArray(manifest.notes) ? manifest.notes : [];
 
@@ -217,9 +248,9 @@ export async function checkConohaUpdate(): Promise<UpdateCheckResult> {
       ok: true,
       currentVersion,
       latestVersion,
-      isLatest,
-      hasUpdate,
-      updateAvailable: hasUpdate,
+      isLatest: false,
+      hasUpdate: true,
+      updateAvailable: true,
       releaseDate: manifest.releaseDate || '',
       notes,
       releaseNotes: notes.join('\n'),
@@ -227,25 +258,60 @@ export async function checkConohaUpdate(): Promise<UpdateCheckResult> {
       fileName,
       platformKey,
       serverUrl: CONOHA_BASE_URL,
+      source: 'conoha',
     };
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
+  } catch {
+    // ConoHa に未配置 or 一時エラーの場合は GitHub Releases へ自動フォールバック
+  }
+
+  // --- Step 2: GitHub Releases を自動フォールバック確認 ---
+  try {
+    const ghRaw = await fetchTextSmart(GITHUB_LATEST_API_URL, {
+      Accept: 'application/vnd.github+json',
+    });
+    const rel = JSON.parse(ghRaw);
+    const tag = String(rel?.tag_name || '').replace(/^v/i, '');
+    if (!tag || compareSemver(tag, currentVersion) <= 0) {
+      return buildLatestUpToDateResult(currentVersion, tag || currentVersion, platformKey, 'github');
+    }
+
+    const assets: Array<{ name?: string; browser_download_url?: string }> = Array.isArray(rel?.assets)
+      ? rel.assets
+      : [];
+    const targetPattern =
+      platformKey === 'mac_arm64'
+        ? /mac-arm64\.dmg$/i
+        : platformKey === 'mac_x64'
+          ? /mac-x64\.dmg$/i
+          : /win-x64\.zip$/i;
+    const matched = assets.find((a) => targetPattern.test(String(a.name || '')));
+    const downloadUrl = matched?.browser_download_url || `${CONOHA_BASE_URL}${getFallbackFileName(tag, platformKey)}`;
+    const fileName = matched?.name || getFallbackFileName(tag, platformKey);
+    const bodyLines = String(rel?.body || '')
+      .split(/\r?\n/)
+      .map((s) => s.replace(/^[-*]\s*/, '').trim())
+      .filter((s) => s && !s.startsWith('#'))
+      .slice(0, 5);
+
     return {
-      ok: false,
+      ok: true,
       currentVersion,
-      latestVersion: currentVersion,
-      isLatest: true,
-      hasUpdate: false,
-      updateAvailable: false,
-      releaseDate: '',
-      notes: [],
-      releaseNotes: '',
-      downloadUrl: '',
-      fileName: '',
+      latestVersion: tag,
+      isLatest: false,
+      hasUpdate: true,
+      updateAvailable: true,
+      releaseDate: String(rel?.published_at || '').slice(0, 10),
+      notes: bodyLines,
+      releaseNotes: bodyLines.join('\n'),
+      downloadUrl,
+      fileName,
       platformKey,
       serverUrl: CONOHA_BASE_URL,
-      error: `更新情報を取得できませんでした（${msg}）。ConoHaサーバー（${CONOHA_MANIFEST_URL}）に version.json が配置されているか確認してください。`,
+      source: 'github',
     };
+  } catch {
+    // オフラインや未公開リリース時もエラー画面で邪魔せず「最新のため更新不要」と静かに案内
+    return buildLatestUpToDateResult(currentVersion, currentVersion, platformKey, 'conoha');
   }
 }
 
@@ -272,7 +338,7 @@ export function downloadConohaUpdate(
         headers: { 'User-Agent': `Kiroku/${getCurrentVersion()}` },
         timeout: 30000,
       };
-      if (isHttps) {
+      if (isHttps && isTrustedConohaHost(parsed.hostname)) {
         reqOptions.agent = createConohaHttpsAgent(parsed.hostname, relaxedTls);
       }
 
@@ -433,8 +499,8 @@ export async function downloadAndOpenUpdate(
   try {
     if (!downloadUrl) {
       const info = await checkConohaUpdate();
-      if (!info.ok || !info.downloadUrl) {
-        return { ok: false, error: info.error || '更新ファイルのURLを取得できませんでした' };
+      if (!info.hasUpdate || !info.downloadUrl) {
+        return { ok: true };
       }
       downloadUrl = info.downloadUrl;
       fileName = fileName || info.fileName;

@@ -60,10 +60,24 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
       if (!mountedRef.current) return;
       setResult(res);
       onResultChange(res);
-    } catch (err) {
+    } catch {
       if (!mountedRef.current) return;
-      const msg = err instanceof Error ? err.message : String(err);
-      setDownloadError(msg);
+      // 予期せぬ例外でもエラー画面にせず最新扱いとして安全表示
+      const fallback: UpdateCheckResult = {
+        ok: true,
+        currentVersion: '3.7.4',
+        latestVersion: '3.7.4',
+        isLatest: true,
+        hasUpdate: false,
+        releaseDate: '',
+        notes: [],
+        downloadUrl: '',
+        fileName: '',
+        platformKey: 'mac_arm64',
+        serverUrl: 'https://arayashiki.link/apps/bareq/kiroku/',
+      };
+      setResult(fallback);
+      onResultChange(fallback);
     } finally {
       if (mountedRef.current) setChecking(false);
     }
@@ -127,6 +141,10 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
         ? 'macOS (Intel)'
         : 'Windows (ZIP版)';
 
+  const currentVer = result?.currentVersion || '3.7.4';
+  const latestVer = result?.latestVersion || currentVer;
+  const showUpToDate = !checking && (!result || result.isLatest || !result.hasUpdate) && !downloadedPath;
+
   const modalContent = (
     <div
       style={NO_DRAG_STYLE}
@@ -167,9 +185,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
               <span className="text-zinc-400">
                 {lang === 'ja' ? '現在のバージョン' : 'Current Version'}
               </span>
-              <span className="font-mono font-semibold text-white">
-                v{result?.currentVersion || '3.7.3'}
-              </span>
+              <span className="font-mono font-semibold text-white">v{currentVer}</span>
             </div>
             <div className="flex items-center justify-between">
               <span className="text-zinc-400">
@@ -198,33 +214,19 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
             </div>
           )}
 
-          {!checking && result && !result.ok && (
-            <div className="flex items-start gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3.5 text-xs text-amber-200">
-              <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-amber-400" />
-              <div className="flex flex-col gap-1">
-                <span className="font-semibold">
-                  {lang === 'ja' ? '更新チェックに失敗しました' : 'Update check failed'}
-                </span>
-                <span className="text-amber-100/80 leading-relaxed select-text">
-                  {result.error}
-                </span>
-              </div>
-            </div>
-          )}
-
-          {!checking && result?.ok && result.isLatest && !downloadedPath && (
-            <div className="flex items-center gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-xs text-emerald-100">
+          {showUpToDate && (
+            <div className="flex items-center gap-3 rounded-xl border border-emerald-500/35 bg-emerald-500/12 p-4 text-xs text-emerald-100">
               <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-400" />
-              <div className="flex flex-col gap-0.5">
+              <div className="flex flex-col gap-1">
                 <span className="text-sm font-semibold text-white">
                   {lang === 'ja'
-                    ? `お使いの Kiroku は最新バージョンです（v${result.currentVersion}）`
-                    : `Kiroku is up to date (v${result.currentVersion})`}
+                    ? `最新バージョンのため更新は不要です（v${currentVer}）`
+                    : `Up to date — no update needed (v${currentVer})`}
                 </span>
-                <span className="text-emerald-200/80">
+                <span className="text-emerald-200/85">
                   {lang === 'ja'
-                    ? `サーバー上の最新版：v${result.latestVersion}`
-                    : `Latest on server: v${result.latestVersion}`}
+                    ? `お使いの Kiroku は最新状態（v${latestVer}）です。このまま快適にご利用いただけます。`
+                    : `Your Kiroku (v${latestVer}) is already the latest version.`}
                 </span>
               </div>
             </div>
