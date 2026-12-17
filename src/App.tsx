@@ -1933,6 +1933,10 @@ export default function App() {
         </div>
       </footer>
 
+      
+
+      
+
       {updateModalOpen && (
         <UpdateModal
           lang={lang}
