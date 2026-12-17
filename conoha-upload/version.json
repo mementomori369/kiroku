@@ -1,15 +1,14 @@
 {
-  "version": "3.7.1",
+  "version": "3.7.2",
   "releaseDate": "2026-12-18",
   "notes": [
     "ConoHa更新サーバー対応（最新判定・ダウンロード進捗・完了通知）を追加",
     "修復した写真のローカル無料AI動画化（内蔵2.5D AI立体シネマティック動画）を追加",
-    "Mac（Apple Silicon / Intel 両対応 .dmg）および Windows（ZIP版）の配布構成に対応",
-    "updaterモジュールの互換エクスポートを追加し、全OSビルドエラーを修正"
+    "Mac（Apple Silicon / Intel 両対応 .dmg）および Windows（ZIP版）の配布構成を修正"
   ],
   "downloads": {
-    "mac_arm64": "https://arayashiki.link/apps/bareq/kiroku/Kiroku-3.7.1-mac-arm64.dmg",
-    "mac_x64": "https://arayashiki.link/apps/bareq/kiroku/Kiroku-3.7.1-mac-x64.dmg",
-    "win_x64": "https://arayashiki.link/apps/bareq/kiroku/Kiroku-3.7.1-win-x64.zip"
+    "mac_arm64": "https://arayashiki.link/apps/bareq/kiroku/Kiroku-3.7.2-mac-arm64.dmg",
+    "mac_x64": "https://arayashiki.link/apps/bareq/kiroku/Kiroku-3.7.2-mac-x64.dmg",
+    "win_x64": "https://arayashiki.link/apps/bareq/kiroku/Kiroku-3.7.2-win-x64.zip"
   }
 }

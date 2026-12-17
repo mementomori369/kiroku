@@ -32,10 +32,8 @@ dmg:
 
 win:
   icon: build/icon.png
+  artifactName: "${productName}-${version}-win-${arch}.${ext}"
   target:
     - target: zip
       arch:
         - x64
-
-zip:
-  artifactName: "${productName}-${version}-win-${arch}.${ext}"
