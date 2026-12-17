@@ -230,7 +230,7 @@ ipcMain.handle('system:open-external', (_event, url: string) => {
 ipcMain.handle('engine:status', () => getEngineStatus());
 
 ipcMain.handle('engine:download', async () => {
-  return await downloadRealEsrgan((progress) => {
+  return await downloadRealEsrgan((progress: any) => {
     mainWindow?.webContents.send('engine:download-progress', progress);
   });
 });
@@ -240,7 +240,7 @@ ipcMain.handle('face:status', () => getFaceModelStatus());
 ipcMain.handle('face:select-model', async () => importLocalFaceModel(mainWindow));
 ipcMain.handle('update:check', async () => checkConohaUpdate());
 ipcMain.handle('update:download', async (_ev, payload: { downloadUrl: string; fileName: string }) =>
-  downloadConohaUpdate(payload.downloadUrl, payload.fileName, (progress) => {
+  downloadConohaUpdate(payload.downloadUrl, payload.fileName, (progress: any) => {
     mainWindow?.webContents.send('update:progress', progress);
   })
 );
@@ -270,7 +270,7 @@ ipcMain.handle(
     return await downloadAndOpenUpdate(
       payload.downloadUrl,
       payload.assetName,
-      (progress) => {
+      (progress: any) => {
         mainWindow?.webContents.send('updater:download-progress', progress);
       }
     );
@@ -297,31 +297,31 @@ ipcMain.handle('ai:restore', async (_event, payload) => {
   const mode: string = payload.mode || 'upscale';
 
   if (mode === 'denoise') {
-    return await runDenoise(payload.imageDataBase64, payload.strength ?? 50, (progress) => {
+    return await runDenoise(payload.imageDataBase64, payload.strength ?? 50, (progress: any) => {
       mainWindow?.webContents.send('ai:restore-progress', progress);
     });
   }
 
   if (mode === 'face') {
-    return await runFaceRestore(payload.imageDataBase64, (progress) => {
+    return await runFaceRestore(payload.imageDataBase64, (progress: any) => {
       mainWindow?.webContents.send('ai:restore-progress', progress);
     });
   }
 
   if (mode === 'inpaint') {
-    return await runInpaint(payload.imageDataBase64, payload.maskDataBase64 || '', (progress) => {
+    return await runInpaint(payload.imageDataBase64, payload.maskDataBase64 || '', (progress: any) => {
       mainWindow?.webContents.send('ai:restore-progress', progress);
     });
   }
 
   if (mode === 'trim') {
-    return await runAutoTrimBorder(payload.imageDataBase64, (progress) => {
+    return await runAutoTrimBorder(payload.imageDataBase64, (progress: any) => {
       mainWindow?.webContents.send('ai:restore-progress', progress);
     });
   }
 
   if (mode === 'straighten') {
-    return await runStraighten(payload.imageDataBase64, payload.angle ?? 0, (progress) => {
+    return await runStraighten(payload.imageDataBase64, payload.angle ?? 0, (progress: any) => {
       mainWindow?.webContents.send('ai:restore-progress', progress);
     });
   }
@@ -330,7 +330,7 @@ ipcMain.handle('ai:restore', async (_event, payload) => {
     let workingBase64 = payload.imageDataBase64;
     const mono = await isMonochromeImage(workingBase64);
     if (mono && getColorizerStatus().installed) {
-      const colorRes = await runDDColor(workingBase64, (progress) => {
+      const colorRes = await runDDColor(workingBase64, (progress: any) => {
         mainWindow?.webContents.send('ai:restore-progress', {
           percent: Math.round(progress.percent * 0.30),
           stage: `[1/3 カラー化] ${progress.stage}`,
@@ -351,7 +351,7 @@ ipcMain.handle('ai:restore', async (_event, payload) => {
         scale: 2,
         model: 'realesrgan-x4plus',
       },
-      (progress) => {
+      (progress: any) => {
         mainWindow?.webContents.send('ai:restore-progress', {
           percent: 32 + Math.round(progress.percent * 0.40),
           stage: `[2/3 50mm超解像] ${progress.stage}`,
@@ -359,7 +359,7 @@ ipcMain.handle('ai:restore', async (_event, payload) => {
       }
     );
 
-    const ffRes = await applyFullFrame50Look(upRes.outputPath, (progress) => {
+    const ffRes = await applyFullFrame50Look(upRes.outputPath, (progress: any) => {
       mainWindow?.webContents.send('ai:restore-progress', {
         percent: progress.percent,
         stage: `[3/3 光学リマスター] ${progress.stage}`,
@@ -377,7 +377,7 @@ ipcMain.handle('ai:restore', async (_event, payload) => {
 
   if (mode === "colorize") {
     const t0 = Date.now();
-    const colorRes = await runDDColor(payload.imageDataBase64, (progress) => {
+    const colorRes = await runDDColor(payload.imageDataBase64, (progress: any) => {
       mainWindow?.webContents.send("ai:restore-progress", progress);
     });
     const mediaUrl = "kiroku-media://colorized?path=" + encodeURIComponent(colorRes.outputPath) + "&t=" + Date.now();
@@ -405,7 +405,7 @@ ipcMain.handle('ai:restore', async (_event, payload) => {
   }
 
   if (mode === 'both') {
-    const colorRes = await runDDColor(payload.imageDataBase64, (progress) => {
+    const colorRes = await runDDColor(payload.imageDataBase64, (progress: any) => {
       mainWindow?.webContents.send('ai:restore-progress', {
         percent: Math.round(progress.percent * 0.5),
         stage: `[1/2 カラー化] ${progress.stage}`,
@@ -421,7 +421,7 @@ ipcMain.handle('ai:restore', async (_event, payload) => {
         ...payload,
         imageDataBase64: colorizedBase64,
       },
-      (progress) => {
+      (progress: any) => {
         mainWindow?.webContents.send('ai:restore-progress', {
           percent: 50 + Math.round(progress.percent * 0.5),
           stage: `[2/2 高画質化] ${progress.stage}`,
@@ -430,7 +430,7 @@ ipcMain.handle('ai:restore', async (_event, payload) => {
     );
   }
 
-  return await runRealEsrgan(payload, (progress) => {
+  return await runRealEsrgan(payload, (progress: any) => {
     mainWindow?.webContents.send('ai:restore-progress', progress);
   });
 });

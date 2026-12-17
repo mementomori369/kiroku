@@ -118,7 +118,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
                 {lang === 'ja' ? '現在のバージョン' : 'Current Version'}
               </span>
               <span className="font-mono font-semibold text-white">
-                v{result?.currentVersion || '3.7.0'}
+                v{result?.currentVersion || '3.7.1'}
               </span>
             </div>
             <div className="flex items-center justify-between">

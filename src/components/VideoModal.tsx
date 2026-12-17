@@ -70,7 +70,6 @@ export const VideoModal: React.FC<VideoModalProps> = ({
         });
         if (cancelled) return;
 
-        // 2.5Dリアルタイム描画＋書き出しの最適解像度（長辺最大960px・偶数丸め）
         const maxSide = 960;
         const scale = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
         const cw = Math.max(320, Math.round((img.naturalWidth * scale) / 2) * 2);
@@ -92,7 +91,6 @@ export const VideoModal: React.FC<VideoModalProps> = ({
           canvasRef.current.height = ch;
         }
 
-        // ローカル解析（sharp）で擬似奥行きマップを生成
         const depthRes = await window.kirokuAPI.generateLocalDepthMap(imageDataBase64);
         if (cancelled) return;
         setDepthPreviewUrl(depthRes.depthMapBase64);
@@ -129,7 +127,6 @@ export const VideoModal: React.FC<VideoModalProps> = ({
     };
   }, [imageDataBase64]);
 
-  // 1フレーム描画（2.5D奥行きパララックス＋カメラワーク＋光の空気感）
   const renderFrame = (tNorm: number) => {
     const canvas = canvasRef.current;
     const srcObj = srcPixelsRef.current;
@@ -186,7 +183,7 @@ export const VideoModal: React.FC<VideoModalProps> = ({
         const baseX = (x - cx) * invZoom + cx;
         const bx = baseX < 0 ? 0 : baseX >= w - 1 ? w - 1 : baseX | 0;
         const by = baseY < 0 ? 0 : baseY >= h - 1 ? h - 1 : baseY | 0;
-        const dVal = depth[(by * w + bx) * 4] / 255 - 0.5; // -0.5(奥) 〜 +0.5(手前)
+        const dVal = depth[(by * w + bx) * 4] / 255 - 0.5;
 
         let sx = baseX - shiftX * (0.45 + dVal * 1.45) - dVal * (shiftX * 0.06) * (maxParallax / 20);
         let sy = baseY - shiftY * (0.45 + dVal * 1.45);
@@ -221,7 +218,6 @@ export const VideoModal: React.FC<VideoModalProps> = ({
 
     ctx.putImageData(outImg, 0, 0);
 
-    // 温かい光の微粒子オーバーレイ
     if (lightMotes) {
       ctx.save();
       for (let i = 0; i < 18; i++) {
@@ -242,7 +238,6 @@ export const VideoModal: React.FC<VideoModalProps> = ({
     }
   };
 
-  // リアルタイムプレビュー再生
   useEffect(() => {
     if (preparingDepth || !isPlaying || isRecording || showDepthMap) return;
     const start = performance.now();
@@ -258,7 +253,6 @@ export const VideoModal: React.FC<VideoModalProps> = ({
     };
   }, [preparingDepth, isPlaying, isRecording, showDepthMap, motion, durationSec, intensity, lightMotes]);
 
-  // 動画書き出し（MP4優先・非対応環境はWebM）
   const handleExportVideo = async (askDialog: boolean) => {
     const canvas = canvasRef.current;
     if (!canvas || isRecording || preparingDepth) return;
@@ -347,7 +341,6 @@ export const VideoModal: React.FC<VideoModalProps> = ({
   return (
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/80 backdrop-blur-md p-5">
       <div className="flex h-full max-h-[90vh] w-full max-w-[1000px] flex-col overflow-hidden rounded-2xl border border-white/12 bg-[#121319] shadow-2xl">
-        {/* ヘッダー */}
         <div className="flex items-center justify-between border-b border-white/10 px-5 py-3.5">
           <div className="flex items-center gap-2.5">
             <Film className="h-4 w-4" style={{ color: 'var(--accent)' }} />
@@ -374,9 +367,7 @@ export const VideoModal: React.FC<VideoModalProps> = ({
           </button>
         </div>
 
-        {/* メインエリア */}
         <div className="flex flex-1 min-h-0 flex-col md:flex-row overflow-hidden">
-          {/* 左：リアルタイム立体プレビュー */}
           <div className="relative flex flex-1 flex-col items-center justify-center bg-[#090a0e] p-4 overflow-hidden">
             {preparingDepth && (
               <div className="text-xs text-zinc-300 animate-pulse">
@@ -430,7 +421,6 @@ export const VideoModal: React.FC<VideoModalProps> = ({
             )}
           </div>
 
-          {/* 右：カメラワーク＆出力設定 */}
           <div className="w-full md:w-[310px] shrink-0 border-t md:border-t-0 md:border-l border-white/10 bg-[#15161f] p-4 flex flex-col gap-4 overflow-y-auto">
             <div className="flex flex-col gap-1.5">
               <span className="text-[11px] font-semibold text-zinc-300">

@@ -1,16 +1,16 @@
-## Kiroku v3.7.0
+## Kiroku v3.7.1
 
 完全ローカル動作・オフライン完結のAI古写真復元＆AI立体動画化デスクトップアプリ
 
-### 新機能
+### 主な更新内容
 - **ConoHa 更新サーバー連携**：最新バージョンの自動判定、ダウンロード進捗バー（%・MB）、完了通知・ワンクリック起動に対応
 - **内蔵 2.5D AI立体シネマティック動画（追加設定ゼロ・完全ローカル無料）**：
   - Kiroku本体のローカル画像解析（`sharp`）で写真から擬似奥行きマップ（Depth Map）を自動生成
   - 5種類のカメラワーク（ゆっくり寄り / 立体スイング / 人物の呼吸 / パノラマ流し / ドラマチック引き）
   - 秒数選択（3秒 / 5秒 / 8秒）、立体感スライダー、光の空気感（微粒子）、リアルタイムプレビュー再生、MP4 / WebM 保存に対応
-- **全OS配布構成**：macOS（Apple Silicon / Intel 両対応 `.dmg`）＆ Windows（解凍してすぐ使える `.zip`）
+- **全OSビルド修正＆配布構成最適化**：macOS（Apple Silicon / Intel 両対応 `.dmg`）＆ Windows（解凍してすぐ使える `.zip`）
 
 ### ダウンロード
-- **macOS (Apple Silicon)**: `Kiroku-3.7.0-mac-arm64.dmg`
-- **macOS (Intel)**: `Kiroku-3.7.0-mac-x64.dmg`
-- **Windows (64-bit ZIP版)**: `Kiroku-3.7.0-win-x64.zip`
+- **macOS (Apple Silicon)**: `Kiroku-3.7.1-mac-arm64.dmg`
+- **macOS (Intel)**: `Kiroku-3.7.1-mac-x64.dmg`
+- **Windows (64-bit ZIP版)**: `Kiroku-3.7.1-win-x64.zip`
