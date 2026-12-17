@@ -1,9 +1,10 @@
-name: Build & Release Kiroku (Mac arm64 / Mac Intel / Windows ZIP)
+name: Build & Release Kiroku (latest & v*)
 
 on:
   push:
     tags:
       - "v*"
+      - "latest"
   workflow_dispatch:
 
 permissions:
@@ -55,7 +56,7 @@ jobs:
 
   release:
     needs: build
-    if: startsWith(github.ref, 'refs/tags/v')
+    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -67,9 +68,23 @@ jobs:
           path: artifacts
           merge-multiple: true
 
-      - name: Publish to GitHub Release
+      - name: Publish to GitHub Release (v3.7.4)
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: v3.7.4
+          name: Kiroku v3.7.4
+          files: |
+            artifacts/*
+            conoha-upload/version.json
+          body_path: RELEASE_NOTES.md
+          generate_release_notes: false
+
+      - name: Publish to GitHub Release (latest)
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Kiroku Latest (v3.7.4)
+          make_latest: true
           files: |
             artifacts/*
             conoha-upload/version.json
