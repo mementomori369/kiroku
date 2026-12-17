@@ -1,232 +1,309 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
-  ArrowUpCircle,
+  AlertCircle,
   CheckCircle2,
   Download,
-  Loader2,
+  FolderOpen,
   RefreshCw,
   X,
 } from 'lucide-react';
-import { Lang, UpdateCheckResult, UpdateDownloadProgress } from '../types';
+import type { UpdateCheckResult, UpdateDownloadProgress } from '../types';
 
-interface Props {
-  open: boolean;
-  lang: Lang;
-  checking: boolean;
-  result: UpdateCheckResult | null;
-  downloading: boolean;
-  progress: UpdateDownloadProgress | null;
-  downloadedPath: string | null;
-  error: string | null;
-  onCheckAgain: () => void;
-  onStartDownload: () => void;
+interface UpdateModalProps {
+  lang: 'ja' | 'en';
+  initialResult: UpdateCheckResult | null;
+  onResultChange: (res: UpdateCheckResult) => void;
   onClose: () => void;
 }
 
-function formatReleaseNotes(raw: string | undefined, lang: Lang): string {
-  if (!raw) return '';
-
-  let section = raw;
-  const jaMatch = raw.match(/<!--\s*JA\s*-->([\s\S]*?)(?=<!--\s*EN\s*-->|$)/i);
-  const enMatch = raw.match(/<!--\s*EN\s*-->([\s\S]*?)(?=<!--\s*JA\s*-->|$)/i);
-
-  if (jaMatch || enMatch) {
-    section =
-      lang === 'ja'
-        ? (jaMatch?.[1] || enMatch?.[1] || '')
-        : (enMatch?.[1] || jaMatch?.[1] || '');
-  }
-
-  return section
-    .split(/\r?\n/)
-    .filter((line) => {
-      const trimmed = line.trim();
-      if (!trimmed) return true;
-      if (/full\s*changelog/i.test(trimmed)) return false;
-      if (/https?:\/\/github\.com\//i.test(trimmed)) return false;
-      return true;
-    })
-    .join('\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
+function formatMB(bytes: number): string {
+  if (!bytes || bytes <= 0) return '0.0 MB';
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-export const UpdateModal: React.FC<Props> = ({
-  open,
+export const UpdateModal: React.FC<UpdateModalProps> = ({
   lang,
-  checking,
-  result,
-  downloading,
-  progress,
-  downloadedPath,
-  error,
-  onCheckAgain,
-  onStartDownload,
+  initialResult,
+  onResultChange,
   onClose,
 }) => {
-  const isJa = lang === 'ja';
-  const cleanedNotes = useMemo(
-    () => formatReleaseNotes(result?.releaseNotes, lang),
-    [result?.releaseNotes, lang]
-  );
+  const [checking, setChecking] = useState(false);
+  const [result, setResult] = useState<UpdateCheckResult | null>(initialResult);
+  const [downloading, setDownloading] = useState(false);
+  const [progress, setProgress] = useState<UpdateDownloadProgress | null>(null);
+  const [downloadedPath, setDownloadedPath] = useState<string | null>(null);
+  const [downloadError, setDownloadError] = useState<string | null>(null);
 
-  if (!open) return null;
+  const runCheck = async () => {
+    if (!window.kirokuAPI?.checkConohaUpdate) return;
+    setChecking(true);
+    setDownloadError(null);
+    try {
+      const res = await window.kirokuAPI.checkConohaUpdate();
+      setResult(res);
+      onResultChange(res);
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  useEffect(() => {
+    runCheck();
+    const unsub = window.kirokuAPI?.onUpdateProgress?.((p) => {
+      setProgress(p);
+    });
+    return () => {
+      unsub?.();
+    };
+  }, []);
+
+  const handleDownload = async () => {
+    if (!result?.downloadUrl || !window.kirokuAPI?.downloadConohaUpdate) return;
+    setDownloading(true);
+    setDownloadError(null);
+    setDownloadedPath(null);
+    setProgress({
+      percent: 2,
+      receivedBytes: 0,
+      totalBytes: 0,
+      stage: lang === 'ja' ? 'ConoHaサーバーへ接続中...' : 'Connecting to server...',
+    });
+    try {
+      const res = await window.kirokuAPI.downloadConohaUpdate(
+        result.downloadUrl,
+        result.fileName
+      );
+      setDownloadedPath(res.savedPath);
+    } catch (err) {
+      setDownloadError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setDownloading(false);
+    }
+  };
+
+  const platformLabel =
+    result?.platformKey === 'mac_arm64'
+      ? 'macOS (Apple Silicon)'
+      : result?.platformKey === 'mac_x64'
+        ? 'macOS (Intel)'
+        : 'Windows (ZIP版)';
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-md p-6">
-      <div className="w-full max-w-md rounded-2xl border border-white/12 bg-[#16171d]/95 p-6 shadow-2xl">
-        <div className="flex items-center justify-between">
-          <div className="inline-flex items-center gap-2 text-sm font-semibold text-white">
-            <ArrowUpCircle className="h-4 w-4" style={{ color: 'var(--accent)' }} />
-            <span>{isJa ? 'Kiroku アップデート' : 'Kiroku Update'}</span>
+    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 backdrop-blur-md p-4">
+      <div className="w-full max-w-[520px] overflow-hidden rounded-2xl border border-white/12 bg-[#12131a] shadow-2xl">
+        <div className="flex items-center justify-between border-b border-white/10 px-5 py-3.5">
+          <div className="flex items-center gap-2">
+            <RefreshCw
+              className={`h-4 w-4 ${checking ? 'animate-spin' : ''}`}
+              style={{ color: 'var(--accent)' }}
+            />
+            <h3 className="text-sm font-semibold text-white">
+              {lang === 'ja' ? 'ソフトウェアの更新確認' : 'Software Update'}
+            </h3>
           </div>
-          {!downloading && (
-            <button
-              onClick={onClose}
-              className="rounded-lg p-1 text-zinc-400 hover:bg-white/10 hover:text-white cursor-pointer"
-            >
-              <X className="h-4 w-4" />
-            </button>
+          <button
+            type="button"
+            onClick={onClose}
+            disabled={downloading}
+            className="rounded-lg p-1.5 text-zinc-400 hover:bg-white/10 hover:text-white disabled:opacity-40 cursor-pointer"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="flex flex-col gap-4 p-5">
+          <div className="rounded-xl border border-white/10 bg-black/30 px-4 py-3 text-xs text-zinc-300 flex flex-col gap-1">
+            <div className="flex items-center justify-between">
+              <span className="text-zinc-400">
+                {lang === 'ja' ? '現在のバージョン' : 'Current Version'}
+              </span>
+              <span className="font-mono font-semibold text-white">
+                v{result?.currentVersion || '3.7.0'}
+              </span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-zinc-400">
+                {lang === 'ja' ? '対象環境' : 'Platform'}
+              </span>
+              <span className="text-zinc-200">{platformLabel}</span>
+            </div>
+            <div className="flex items-center justify-between gap-2">
+              <span className="text-zinc-400 shrink-0">
+                {lang === 'ja' ? '更新サーバー' : 'Update Server'}
+              </span>
+              <span className="truncate font-mono text-[10.5px] text-zinc-400">
+                https://arayashiki.link/apps/bareq/kiroku/
+              </span>
+            </div>
+          </div>
+
+          {checking && (
+            <div className="flex items-center gap-3 rounded-xl border border-white/10 bg-white/[0.03] px-4 py-4 text-xs text-zinc-200">
+              <RefreshCw className="h-4 w-4 animate-spin" style={{ color: 'var(--accent)' }} />
+              <span>
+                {lang === 'ja'
+                  ? 'ConoHa 更新サーバーから最新バージョンを確認しています...'
+                  : 'Checking for updates...'}
+              </span>
+            </div>
+          )}
+
+          {!checking && result && !result.ok && (
+            <div className="flex items-start gap-2.5 rounded-xl border border-amber-500/30 bg-amber-500/10 p-3.5 text-xs text-amber-200">
+              <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-amber-400" />
+              <div className="flex flex-col gap-1">
+                <span className="font-semibold">
+                  {lang === 'ja' ? '更新チェックに失敗しました' : 'Update check failed'}
+                </span>
+                <span className="text-amber-100/80 leading-relaxed">{result.error}</span>
+              </div>
+            </div>
+          )}
+
+          {!checking && result?.ok && result.isLatest && !downloadedPath && (
+            <div className="flex items-center gap-3 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-4 text-xs text-emerald-100">
+              <CheckCircle2 className="h-5 w-5 shrink-0 text-emerald-400" />
+              <div className="flex flex-col gap-0.5">
+                <span className="text-sm font-semibold text-white">
+                  {lang === 'ja'
+                    ? `お使いの Kiroku は最新バージョンです（v${result.currentVersion}）`
+                    : `Kiroku is up to date (v${result.currentVersion})`}
+                </span>
+                <span className="text-emerald-200/80">
+                  {lang === 'ja'
+                    ? `サーバー上の最新版：v${result.latestVersion}`
+                    : `Latest on server: v${result.latestVersion}`}
+                </span>
+              </div>
+            </div>
+          )}
+
+          {!checking && result?.ok && result.hasUpdate && (
+            <div className="flex flex-col gap-3 rounded-xl border border-white/12 bg-white/[0.04] p-4">
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-bold text-white">
+                  {lang === 'ja'
+                    ? `新しいバージョン v${result.latestVersion} が利用可能です`
+                    : `New version v${result.latestVersion} is available`}
+                </span>
+                {result.releaseDate && (
+                  <span className="text-[11px] text-zinc-400">{result.releaseDate}</span>
+                )}
+              </div>
+              {result.notes.length > 0 && (
+                <ul className="list-disc pl-4 text-xs text-zinc-300 space-y-1">
+                  {result.notes.map((n, i) => (
+                    <li key={i}>{n}</li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          )}
+
+          {downloading && progress && (
+            <div className="flex flex-col gap-2 rounded-xl border border-white/12 bg-black/35 p-4">
+              <div className="flex items-center justify-between text-xs">
+                <span className="text-zinc-200 truncate">{progress.stage}</span>
+                <span className="font-mono font-bold text-white">{progress.percent}%</span>
+              </div>
+              <div className="h-2.5 w-full overflow-hidden rounded-full bg-white/10">
+                <div
+                  className="h-full rounded-full transition-all duration-150"
+                  style={{
+                    width: `${Math.max(3, progress.percent)}%`,
+                    backgroundColor: 'var(--accent)',
+                  }}
+                />
+              </div>
+              <div className="flex justify-between text-[11px] text-zinc-400 font-mono">
+                <span>{formatMB(progress.receivedBytes)}</span>
+                <span>
+                  {progress.totalBytes > 0 ? formatMB(progress.totalBytes) : 'サイズ取得中'}
+                </span>
+              </div>
+            </div>
+          )}
+
+          {downloadError && (
+            <div className="flex items-start gap-2 rounded-xl border border-red-500/30 bg-red-500/10 p-3 text-xs text-red-200">
+              <AlertCircle className="h-4 w-4 shrink-0 mt-0.5 text-red-400" />
+              <span>{downloadError}</span>
+            </div>
+          )}
+
+          {downloadedPath && (
+            <div className="flex flex-col gap-3 rounded-xl border border-emerald-500/35 bg-emerald-500/10 p-4">
+              <div className="flex items-center gap-2 text-emerald-200">
+                <CheckCircle2 className="h-5 w-5 text-emerald-400 shrink-0" />
+                <span className="text-sm font-semibold text-white">
+                  {lang === 'ja'
+                    ? '更新データのダウンロードが完了しました！'
+                    : 'Update downloaded successfully!'}
+                </span>
+              </div>
+              <p className="text-[11px] text-zinc-300 break-all font-mono">{downloadedPath}</p>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => window.kirokuAPI?.openDownloadedUpdate(downloadedPath)}
+                  className="kiroku-btn-primary flex-1 rounded-xl py-2 text-xs font-bold cursor-pointer"
+                >
+                  {lang === 'ja' ? 'ファイルを開いて更新する' : 'Open Installer / ZIP'}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => window.kirokuAPI?.revealDownloadedUpdate(downloadedPath)}
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs text-zinc-200 hover:bg-white/10 cursor-pointer"
+                >
+                  <FolderOpen className="h-3.5 w-3.5" />
+                  <span>{lang === 'ja' ? 'フォルダ表示' : 'Show'}</span>
+                </button>
+              </div>
+            </div>
           )}
         </div>
 
-        {checking ? (
-          <div className="py-10 text-center">
-            <Loader2
-              className="mx-auto h-8 w-8 animate-spin"
-              style={{ color: 'var(--accent)' }}
-            />
-            <p className="mt-3 text-xs text-zinc-400">
-              {isJa ? '最新バージョンを確認中...' : 'Checking for updates...'}
-            </p>
-          </div>
-        ) : result?.status === 'update-available' ? (
-          <div className="mt-4">
-            <div className="flex items-center justify-between rounded-xl border border-white/10 bg-black/30 px-4 py-3">
-              <div>
-                <p className="text-[11px] text-zinc-400">
-                  {isJa ? '新しいバージョンがあります' : 'A new version is available'}
-                </p>
-                <p className="mt-0.5 text-base font-semibold text-white font-mono">
-                  v{result.currentVersion} →{' '}
-                  <span style={{ color: 'var(--accent)' }}>v{result.latestVersion}</span>
-                </p>
-              </div>
-              <span
-                className="rounded-full px-2.5 py-0.5 text-[10px] font-bold text-zinc-950"
-                style={{ backgroundColor: 'var(--accent)' }}
+        <div className="flex items-center justify-between border-t border-white/10 bg-black/30 px-5 py-3">
+          <button
+            type="button"
+            disabled={checking || downloading}
+            onClick={runCheck}
+            className="inline-flex items-center gap-1.5 rounded-xl border border-white/12 bg-white/5 px-3.5 py-2 text-xs text-zinc-200 hover:bg-white/10 disabled:opacity-40 cursor-pointer"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${checking ? 'animate-spin' : ''}`} />
+            <span>{lang === 'ja' ? '再確認' : 'Check Again'}</span>
+          </button>
+
+          <div className="flex items-center gap-2">
+            {result?.ok && result.hasUpdate && !downloadedPath && (
+              <button
+                type="button"
+                disabled={downloading}
+                onClick={handleDownload}
+                className="kiroku-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold disabled:opacity-40 cursor-pointer"
               >
-                NEW
-              </span>
-            </div>
-
-            {cleanedNotes && (
-              <div className="mt-4">
-                <p className="mb-1.5 text-[11px] font-medium text-zinc-400">
-                  {isJa ? '更新内容' : "What's New"}
-                </p>
-                <div className="max-h-40 overflow-y-auto px-1 text-xs leading-relaxed text-zinc-200 whitespace-pre-wrap">
-                  {cleanedNotes}
-                </div>
-              </div>
+                <Download className="h-3.5 w-3.5" />
+                <span>
+                  {downloading
+                    ? lang === 'ja'
+                      ? 'ダウンロード中...'
+                      : 'Downloading...'
+                    : lang === 'ja'
+                      ? `v${result.latestVersion} をダウンロード`
+                      : `Download v${result.latestVersion}`}
+                </span>
+              </button>
             )}
-
-            {downloading && (
-              <div className="mt-4">
-                <div className="flex justify-between text-xs text-zinc-300 mb-1.5">
-                  <span className="flex items-center gap-1.5">
-                    <Loader2
-                      className="h-3.5 w-3.5 animate-spin"
-                      style={{ color: 'var(--accent)' }}
-                    />
-                    {isJa ? 'ダウンロード中...' : 'Downloading...'}
-                  </span>
-                  <span className="font-mono">
-                    {progress
-                      ? `${progress.percent}% (${progress.downloadedMB} / ${progress.totalMB} MB)`
-                      : '0%'}
-                  </span>
-                </div>
-                <div className="h-2 w-full overflow-hidden rounded-full bg-white/10">
-                  <div
-                    className="h-full rounded-full transition-all duration-200"
-                    style={{
-                      width: `${progress?.percent ?? 0}%`,
-                      backgroundColor: 'var(--accent)',
-                    }}
-                  />
-                </div>
-              </div>
-            )}
-
-            {downloadedPath && !downloading && (
-              <div className="mt-4 rounded-xl border border-emerald-500/30 bg-emerald-500/10 p-3 text-xs text-emerald-200">
-                <p className="font-semibold flex items-center gap-1.5">
-                  <CheckCircle2 className="h-4 w-4" />
-                  {isJa ? 'インストーラーを開きました！' : 'Installer opened!'}
-                </p>
-                <p className="mt-1 text-[11px] text-emerald-200/80">
-                  {isJa
-                    ? '開いたウィンドウから Kiroku を Applications へドラッグして「置き換える」を選ぶと更新完了です。'
-                    : 'Drag Kiroku into Applications and choose Replace to finish updating.'}
-                </p>
-              </div>
-            )}
-
-            {error && (
-              <p className="mt-3 rounded-lg border border-red-500/30 bg-red-500/10 p-2.5 text-xs text-red-300">
-                {error}
-              </p>
-            )}
-
-            <div className="mt-5 flex flex-col gap-2">
-              {result.downloadUrl && !downloadedPath && (
-                <button
-                  disabled={downloading}
-                  onClick={onStartDownload}
-                  className="flex w-full items-center justify-center gap-2 rounded-xl px-4 py-2.5 text-sm font-semibold text-zinc-950 transition hover:brightness-110 disabled:opacity-50 cursor-pointer"
-                  style={{ backgroundColor: 'var(--accent)' }}
-                >
-                  <Download className="h-4 w-4" />
-                  <span>
-                    {isJa ? '今すぐアップデートをダウンロード' : 'Download Update Now'}
-                  </span>
-                </button>
-              )}
-            </div>
-          </div>
-        ) : (
-          <div className="mt-4 text-center py-4">
-            <CheckCircle2
-              className="mx-auto h-9 w-9"
-              style={{ color: 'var(--accent)' }}
-            />
-            <p className="mt-3 text-sm font-medium text-white">
-              {result?.status === 'not-configured'
-                ? isJa
-                  ? '更新サーバーはこれから連携できます'
-                  : 'Update server is not configured yet'
-                : result?.status === 'error'
-                ? isJa
-                  ? '更新確認に失敗しました'
-                  : 'Failed to check for updates'
-                : isJa
-                ? '最新の状態です'
-                : 'You are up to date'}
-            </p>
-            <p className="mt-1 text-xs text-zinc-400 font-mono">
-              {isJa ? '現在のバージョン' : 'Current version'}: v
-              {result?.currentVersion || '1.0.0'}
-            </p>
             <button
-              onClick={onCheckAgain}
-              className="mt-5 inline-flex items-center gap-1.5 rounded-xl border border-white/12 bg-white/5 px-4 py-2 text-xs text-zinc-200 hover:bg-white/12 cursor-pointer"
+              type="button"
+              disabled={downloading}
+              onClick={onClose}
+              className="rounded-xl border border-white/12 bg-white/5 px-4 py-2 text-xs text-zinc-300 hover:bg-white/10 disabled:opacity-40 cursor-pointer"
             >
-              <RefreshCw className="h-3.5 w-3.5" />
-              <span>{isJa ? 'もう一度確認する' : 'Check Again'}</span>
+              {lang === 'ja' ? '閉じる' : 'Close'}
             </button>
           </div>
-        )}
+        </div>
       </div>
     </div>
   );

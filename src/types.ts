@@ -102,6 +102,13 @@ export interface KirokuAPI {
   selectColorizerModel: () => Promise<ColorizerStatus | null>;
   checkFaceModelStatus: () => Promise<ColorizerStatus>;
   selectFaceModel: () => Promise<ColorizerStatus | null>;
+  checkConohaUpdate: () => Promise<UpdateCheckResult>;
+  downloadConohaUpdate: (downloadUrl: string, fileName: string) => Promise<{ savedPath: string; fileName: string }>;
+  openDownloadedUpdate: (filePath: string) => Promise<boolean>;
+  revealDownloadedUpdate: (filePath: string) => Promise<boolean>;
+  onUpdateProgress: (cb: (p: UpdateDownloadProgress) => void) => () => void;
+  generateLocalDepthMap: (imageDataBase64: string) => Promise<{ depthMapBase64: string; width: number; height: number }>;
+  saveVideoFile: (payload: { videoBase64: string; ext: string; baseName: string; sourcePath?: string | null; askDialog?: boolean }) => Promise<{ saved: boolean; filePath?: string }>;
   checkForUpdates: () => Promise<UpdateCheckResult>;
   downloadUpdate: (payload: {
     downloadUrl: string;

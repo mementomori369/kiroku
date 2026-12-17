@@ -187,6 +187,10 @@ export default function App() {
   const [denoiseStrength, setDenoiseStrength] = useState<number>(50);
   const [straightenAngle, setStraightenAngle] = useState<number>(0);
   const [repairOpen, setRepairOpen] = useState<boolean>(false);
+  const [updateModalOpen, setUpdateModalOpen] = useState<boolean>(false);
+  const [updateInfo, setUpdateInfo] = useState<UpdateCheckResult | null>(null);
+  const [videoModalOpen, setVideoModalOpen] = useState<boolean>(false);
+  const [videoSourceBase64, setVideoSourceBase64] = useState<string | null>(null);
   const [batchRunning, setBatchRunning] = useState<boolean>(false);
 
   const [leftOpen, setLeftOpen] = useState(true);
@@ -662,6 +666,25 @@ export default function App() {
     }
   };
 
+  
+  const handleOpenVideoModal = async () => {
+    if (!activePhoto || isProcessing) return;
+    try {
+      const composed = await composeFinalBase64({
+        originalUrl: activePhoto.originalUrl,
+        restoredUrl: activePhoto.restoredUrl,
+        rotation: activePhoto.rotation,
+        crop: activePhoto.crop,
+        adjustments,
+      });
+      setVideoSourceBase64(composed);
+      setVideoModalOpen(true);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      showToast(msg);
+    }
+  };
+
   const handleCancelRestore = async () => {
     await window.kirokuAPI?.cancelRestore();
   };
@@ -1126,6 +1149,25 @@ export default function App() {
             <PanelRight size={16} />
           </button>
         </div>
+      
+            <button
+              type="button"
+              data-kiroku-update-btn="true"
+              onClick={() => setUpdateModalOpen(true)}
+              title="ConoHaサーバーから最新バージョンを確認・更新"
+              className="relative inline-flex items-center gap-1.5 rounded-lg border border-white/15 bg-white/[0.06] px-2.5 py-1 text-[11px] font-medium text-zinc-200 hover:bg-white/15 cursor-pointer transition-colors"
+            >
+              <span>{lang === 'ja' ? '更新確認' : 'Update'}</span>
+              {updateInfo?.ok && updateInfo.hasUpdate && (
+                <span
+                  className="h-2 w-2 rounded-full animate-pulse"
+                  style={{ backgroundColor: 'var(--accent)' }}
+                />
+              )}
+              {updateInfo?.ok && updateInfo.isLatest && (
+                <span className="text-[9.5px] text-emerald-400">最新</span>
+              )}
+            </button>
       </header>
 
       <div className="flex min-h-0 flex-1 overflow-hidden">
@@ -1291,6 +1333,17 @@ export default function App() {
               className="w-full rounded-lg border border-white/12 bg-white/[0.05] h-8 text-[11px] text-zinc-200 hover:bg-white/12 active:scale-[0.98] disabled:opacity-35 cursor-pointer whitespace-nowrap transition-colors"
             >
               {lang === "ja" ? "白フチ自動トリミング" : "Auto Trim Border"}
+            </button>
+
+            <button
+              type="button"
+              data-kiroku-video-btn="true"
+              disabled={!activePhoto || isProcessing}
+              onClick={handleOpenVideoModal}
+              title="修復した写真を内蔵2.5D AI立体シネマティック動画化（完全ローカル無料）"
+              className="kiroku-btn-pro w-full flex items-center justify-center gap-1.5 rounded-lg h-8.5 text-[11.5px] font-semibold active:scale-[0.98] disabled:opacity-35 cursor-pointer whitespace-nowrap"
+            >
+              <span>{lang === "ja" ? "🎬 2.5D AI立体動画化（無料）" : "🎬 2.5D AI Video"}</span>
             </button>
 
             {activePhoto?.restoredUrl && (

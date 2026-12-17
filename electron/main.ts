@@ -22,6 +22,8 @@ import {
 import { applyFullFrame50Look, isMonochromeImage, prepareForFullFrameUpscale } from './ai/fullframe50';
 import { runDenoise, runInpaint, runAutoTrimBorder, runStraighten } from './ai/retouch';
 import { getFaceModelStatus, importLocalFaceModel, runFaceRestore } from './ai/faceRestore';
+import { checkConohaUpdate, downloadConohaUpdate, openDownloadedUpdate, revealDownloadedUpdate } from './updater';
+import { generateLocalDepthMap, saveVideoFile } from './ai/videoGen';
 import { checkForUpdates, downloadAndOpenUpdate } from './updater';
 
 protocol.registerSchemesAsPrivileged([
@@ -236,6 +238,16 @@ ipcMain.handle('engine:download', async () => {
 ipcMain.handle('colorizer:status', () => getColorizerStatus());
 ipcMain.handle('face:status', () => getFaceModelStatus());
 ipcMain.handle('face:select-model', async () => importLocalFaceModel(mainWindow));
+ipcMain.handle('update:check', async () => checkConohaUpdate());
+ipcMain.handle('update:download', async (_ev, payload: { downloadUrl: string; fileName: string }) =>
+  downloadConohaUpdate(payload.downloadUrl, payload.fileName, (progress) => {
+    mainWindow?.webContents.send('update:progress', progress);
+  })
+);
+ipcMain.handle('update:open', async (_ev, filePath: string) => openDownloadedUpdate(filePath));
+ipcMain.handle('update:reveal', async (_ev, filePath: string) => revealDownloadedUpdate(filePath));
+ipcMain.handle('video:depth-map', async (_ev, imageDataBase64: string) => generateLocalDepthMap(imageDataBase64));
+ipcMain.handle('video:save', async (_ev, payload: any) => saveVideoFile(mainWindow, payload));
 
 ipcMain.handle('colorizer:select-model', async () => {
   if (!mainWindow) return null;

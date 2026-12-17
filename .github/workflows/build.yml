@@ -1,4 +1,4 @@
-name: Build & Release Kiroku (Mac & Windows)
+name: Build & Release Kiroku (Mac arm64 / Mac Intel / Windows ZIP)
 
 on:
   push:
@@ -16,13 +16,17 @@ jobs:
       matrix:
         include:
           - os: macos-latest
-            platform: mac
-            build_cmd: npm run build && npx electron-builder --mac --arm64 --publish never
-            artifact_pattern: release/*.dmg
+            platform: mac-arm64
+            build_cmd: npm run dist:mac -- --publish never
+            artifact_pattern: release/*mac-arm64.dmg
+          - os: macos-15-intel
+            platform: mac-x64
+            build_cmd: npm run dist:mac:intel -- --publish never
+            artifact_pattern: release/*mac-x64.dmg
           - os: windows-latest
-            platform: win
-            build_cmd: npm run build && npx electron-builder --win --x64 --publish never
-            artifact_pattern: release/*.exe
+            platform: win-x64-zip
+            build_cmd: npm run dist:win -- --publish never
+            artifact_pattern: release/*win-x64.zip
 
     runs-on: ${{ matrix.os }}
 
@@ -38,12 +42,12 @@ jobs:
       - name: Install dependencies
         run: npm install
 
-      - name: Build installer
+      - name: Build package
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
         run: ${{ matrix.build_cmd }}
 
-      - name: Upload installer artifact
+      - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: Kiroku-${{ matrix.platform }}
@@ -57,7 +61,7 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Download all installers
+      - name: Download all builds
         uses: actions/download-artifact@v4
         with:
           path: artifacts
@@ -66,6 +70,8 @@ jobs:
       - name: Publish to GitHub Release
         uses: softprops/action-gh-release@v2
         with:
-          files: artifacts/*
+          files: |
+            artifacts/*
+            conoha-upload/version.json
           body_path: RELEASE_NOTES.md
           generate_release_notes: false

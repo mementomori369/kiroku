@@ -34,6 +34,19 @@ contextBridge.exposeInMainWorld('kirokuAPI', {
   selectColorizerModel: () => ipcRenderer.invoke('colorizer:select-model'),
   checkFaceModelStatus: () => ipcRenderer.invoke('face:status'),
   selectFaceModel: () => ipcRenderer.invoke('face:select-model'),
+  checkConohaUpdate: () => ipcRenderer.invoke('update:check'),
+  downloadConohaUpdate: (downloadUrl: string, fileName: string) =>
+    ipcRenderer.invoke('update:download', { downloadUrl, fileName }),
+  openDownloadedUpdate: (filePath: string) => ipcRenderer.invoke('update:open', filePath),
+  revealDownloadedUpdate: (filePath: string) => ipcRenderer.invoke('update:reveal', filePath),
+  onUpdateProgress: (cb: (p: any) => void) => {
+    const listener = (_: any, p: any) => cb(p);
+    ipcRenderer.on('update:progress', listener);
+    return () => ipcRenderer.removeListener('update:progress', listener);
+  },
+  generateLocalDepthMap: (imageDataBase64: string) =>
+    ipcRenderer.invoke('video:depth-map', imageDataBase64),
+  saveVideoFile: (payload: any) => ipcRenderer.invoke('video:save', payload),
 
   checkForUpdates: () => ipcRenderer.invoke('updater:check'),
   downloadUpdate: (payload: { downloadUrl: string; assetName: string }) =>
