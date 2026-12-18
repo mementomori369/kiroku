@@ -1,4 +1,5 @@
 import { app, shell } from 'electron';
+import { execFile, spawn } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import http from 'http';
@@ -19,6 +20,7 @@ export interface ConohaManifest {
     mac_arm64?: string;
     mac_x64?: string;
     win_x64?: string;
+    win_x64_zip?: string;
   };
 }
 
@@ -59,7 +61,7 @@ function getCurrentVersion(): string {
   } catch {
     // fallback
   }
-  return app.getVersion() || '3.7.6';
+  return app.getVersion() || '3.7.7';
 }
 
 function getPlatformKey(): 'mac_arm64' | 'mac_x64' | 'win_x64' {
@@ -216,7 +218,7 @@ async function fetchTextSmart(targetUrl: string, extraHeaders: Record<string, st
 function getFallbackFileName(latestVersion: string, platformKey: 'mac_arm64' | 'mac_x64' | 'win_x64'): string {
   if (platformKey === 'mac_arm64') return `Kiroku-${latestVersion}-mac-arm64.dmg`;
   if (platformKey === 'mac_x64') return `Kiroku-${latestVersion}-mac-x64.dmg`;
-  return `Kiroku-${latestVersion}-win-x64.zip`;
+  return `Kiroku-${latestVersion}-win-x64-Setup.exe`;
 }
 
 function buildLatestUpToDateResult(
@@ -261,7 +263,11 @@ async function checkUpdateInternal(): Promise<UpdateCheckResult> {
     }
 
     const fallbackName = getFallbackFileName(latestVersion, platformKey);
-    const downloadUrl = manifest.downloads?.[platformKey] || `${CONOHA_BASE_URL}${fallbackName}`;
+    let downloadUrl = manifest.downloads?.[platformKey] || `${CONOHA_BASE_URL}${fallbackName}`;
+    // Windows では常に .exe インストーラーを優先（ZIP手動解凍を不要にする）
+    if (platformKey === 'win_x64' && downloadUrl.toLowerCase().endsWith('.zip')) {
+      downloadUrl = `${CONOHA_BASE_URL}${fallbackName}`;
+    }
     const fileName = path.basename(new URL(downloadUrl).pathname) || fallbackName;
     const notes = Array.isArray(manifest.notes) ? manifest.notes : [];
 
@@ -303,13 +309,19 @@ async function checkUpdateInternal(): Promise<UpdateCheckResult> {
     const assets: Array<{ name?: string; browser_download_url?: string }> = Array.isArray(rel?.assets)
       ? rel.assets
       : [];
-    const targetPattern =
-      platformKey === 'mac_arm64'
-        ? /mac-arm64\.dmg$/i
-        : platformKey === 'mac_x64'
-          ? /mac-x64\.dmg$/i
-          : /win-x64\.zip$/i;
-    const matched = assets.find((a) => targetPattern.test(String(a.name || '')));
+
+    let matched: { name?: string; browser_download_url?: string } | undefined;
+    if (platformKey === 'mac_arm64') {
+      matched = assets.find((a) => /mac-arm64\.dmg$/i.test(String(a.name || '')));
+    } else if (platformKey === 'mac_x64') {
+      matched = assets.find((a) => /mac-x64\.dmg$/i.test(String(a.name || '')));
+    } else {
+      // Windows は Setup.exe（NSISインストーラー）を最優先で選択
+      matched =
+        assets.find((a) => /-Setup\.exe$/i.test(String(a.name || ''))) ||
+        assets.find((a) => /\.exe$/i.test(String(a.name || '')));
+    }
+
     const downloadUrl =
       matched?.browser_download_url || `${CONOHA_BASE_URL}${getFallbackFileName(ghVer, platformKey)}`;
     const fileName = matched?.name || getFallbackFileName(ghVer, platformKey);
@@ -344,7 +356,6 @@ export async function checkConohaUpdate(): Promise<UpdateCheckResult> {
   const currentVersion = getCurrentVersion();
   const platformKey = getPlatformKey();
 
-  // 最大9秒で必ず完了させる全体ガード
   const timeoutPromise = new Promise<UpdateCheckResult>((resolve) => {
     setTimeout(() => {
       resolve(buildLatestUpToDateResult(currentVersion, currentVersion, platformKey, 'conoha'));
@@ -354,14 +365,38 @@ export async function checkConohaUpdate(): Promise<UpdateCheckResult> {
   return Promise.race([checkUpdateInternal(), timeoutPromise]);
 }
 
+function validateDownloadedInstaller(filePath: string): void {
+  if (!fs.existsSync(filePath)) {
+    throw new Error('更新ファイルが見つかりませんでした');
+  }
+  const stat = fs.statSync(filePath);
+  if (stat.size < 1_000_000) {
+    throw new Error('更新ファイルが破損しているか不完全です（ファイルサイズ不足）');
+  }
+  if (filePath.toLowerCase().endsWith('.exe')) {
+    const fd = fs.openSync(filePath, 'r');
+    try {
+      const header = Buffer.alloc(2);
+      fs.readSync(fd, header, 0, 2, 0);
+      if (header[0] !== 0x4d || header[1] !== 0x5a) {
+        throw new Error('有効なWindowsインストーラー(.exe)ではありません');
+      }
+    } finally {
+      fs.closeSync(fd);
+    }
+  }
+}
+
 export function downloadConohaUpdate(
   downloadUrl: string,
   fileName: string,
   onProgress?: (p: UpdateDownloadProgress) => void
 ): Promise<{ savedPath: string; fileName: string }> {
-  const downloadsDir = app.getPath('downloads');
-  const safeName = path.basename(fileName || 'Kiroku-update.dmg');
-  const savedPath = path.join(downloadsDir, safeName);
+  const cacheDir = path.join(app.getPath('temp'), 'kiroku-updater');
+  fs.mkdirSync(cacheDir, { recursive: true });
+  const defaultFallback = process.platform === 'win32' ? 'Kiroku-Setup.exe' : 'Kiroku-update.dmg';
+  const safeName = path.basename(fileName || defaultFallback);
+  const savedPath = path.join(cacheDir, safeName);
   const tempPath = `${savedPath}.download`;
 
   const runDownload = (
@@ -375,7 +410,7 @@ export function downloadConohaUpdate(
       const client = isHttps ? https : http;
       const reqOptions: https.RequestOptions = {
         headers: { 'User-Agent': `Kiroku/${getCurrentVersion()}` },
-        timeout: 30000,
+        timeout: 45000,
       };
       if (isHttps && isTrustedConohaHost(parsed.hostname)) {
         reqOptions.agent = createConohaHttpsAgent(parsed.hostname, relaxedTls);
@@ -392,6 +427,13 @@ export function downloadConohaUpdate(
         if (status < 200 || status >= 300) {
           res.resume();
           reject(new Error(`ダウンロードエラー (HTTP ${status})`));
+          return;
+        }
+
+        const contentType = String(res.headers['content-type'] || '').toLowerCase();
+        if (contentType.includes('text/html')) {
+          res.resume();
+          reject(new Error('更新ファイルがまだサーバーに配置されていません'));
           return;
         }
 
@@ -412,7 +454,7 @@ export function downloadConohaUpdate(
           receivedBytes += chunk.length;
           const percent =
             totalBytes > 0
-              ? Math.min(99, Math.round((receivedBytes / totalBytes) * 100))
+              ? Math.min(94, Math.round((receivedBytes / totalBytes) * 94))
               : 50;
           onProgress?.({
             percent,
@@ -429,18 +471,26 @@ export function downloadConohaUpdate(
         out.on('finish', () => {
           out.close(() => {
             try {
+              if (totalBytes > 0 && receivedBytes < totalBytes) {
+                throw new Error('ダウンロードが途中で中断されました。もう一度お試しください。');
+              }
               if (fs.existsSync(savedPath)) fs.unlinkSync(savedPath);
               fs.renameSync(tempPath, savedPath);
+              validateDownloadedInstaller(savedPath);
               onProgress?.({
-                percent: 100,
+                percent: 96,
                 receivedBytes: totalBytes || receivedBytes,
                 totalBytes: totalBytes || receivedBytes,
-                stage: '更新データのダウンロードが完了しました！',
-                status: 'completed',
-                message: '更新データのダウンロードが完了しました！',
+                stage: '更新データを検証しました。インストールを準備しています...',
+                status: 'installing',
+                message: 'インストールを準備しています...',
               });
               resolve({ savedPath, fileName: safeName });
             } catch (e) {
+              try {
+                if (fs.existsSync(tempPath)) fs.unlinkSync(tempPath);
+                if (fs.existsSync(savedPath)) fs.unlinkSync(savedPath);
+              } catch {}
               reject(e);
             }
           });
@@ -468,6 +518,179 @@ export function downloadConohaUpdate(
     }
     throw err;
   });
+}
+
+function execFileAsync(cmd: string, args: string[]): Promise<string> {
+  return new Promise((resolve, reject) => {
+    execFile(cmd, args, { maxBuffer: 10 * 1024 * 1024 }, (err, stdout, stderr) => {
+      if (err) {
+        reject(new Error(stderr || err.message));
+      } else {
+        resolve(stdout);
+      }
+    });
+  });
+}
+
+function getMacInstalledAppBundlePath(): string | null {
+  if (process.platform !== 'darwin' || !app.isPackaged) return null;
+  const exe = process.execPath;
+  const marker = '.app/Contents/';
+  const idx = exe.indexOf(marker);
+  if (idx === -1) return null;
+  return exe.slice(0, idx + 4);
+}
+
+/**
+ * ダウンロード済みの更新ファイルをワンクリック自動適用してアプリを再起動する
+ * - Windows: NSISワンクリックインストーラー(.exe)を遅延起動し、本体終了後に自動上書き＆再起動
+ * - macOS: .dmgを裏でマウントして.appを自動差し替え＆再起動（開発起動時は.dmgを開く）
+ */
+export async function applyUpdateAndRelaunch(
+  filePath: string,
+  onProgress?: (p: UpdateDownloadProgress) => void
+): Promise<{ ok: boolean; autoRestarting: boolean; message: string }> {
+  if (!filePath || !fs.existsSync(filePath)) {
+    throw new Error('更新ファイルが見つかりませんでした');
+  }
+
+  if (process.platform === 'win32' && filePath.toLowerCase().endsWith('.exe')) {
+    onProgress?.({
+      percent: 100,
+      receivedBytes: 0,
+      totalBytes: 0,
+      stage: 'インストーラーを起動して自動更新・再起動します...',
+      status: 'completed',
+      message: '自動更新を開始します...',
+    });
+
+    // 環境変数経由でパスを渡すことで、日本語ユーザー名やスペースを含むパスでも文字化けゼロで安全起動
+    const child = spawn(
+      'cmd.exe',
+      ['/c', 'timeout /t 2 /nobreak >nul & start "" "%KIROKU_UPDATE_EXE%"'],
+      {
+        detached: true,
+        stdio: 'ignore',
+        windowsHide: true,
+        env: {
+          ...process.env,
+          KIROKU_UPDATE_EXE: filePath,
+        },
+      }
+    );
+    child.unref();
+
+    setTimeout(() => {
+      app.exit(0);
+    }, 450);
+
+    return {
+      ok: true,
+      autoRestarting: true,
+      message: '自動更新を開始しました。完了後に Kiroku が自動で再起動します。',
+    };
+  }
+
+  if (process.platform === 'darwin' && filePath.toLowerCase().endsWith('.dmg')) {
+    const targetApp = getMacInstalledAppBundlePath();
+    if (targetApp) {
+      const mountDir = path.join(app.getPath('temp'), `kiroku-mnt-${Date.now()}`);
+      fs.mkdirSync(mountDir, { recursive: true });
+
+      onProgress?.({
+        percent: 98,
+        receivedBytes: 0,
+        totalBytes: 0,
+        stage: '更新パッケージを展開してアプリを入れ替えています...',
+        status: 'installing',
+        message: 'アプリを更新中...',
+      });
+
+      await execFileAsync('hdiutil', [
+        'attach',
+        filePath,
+        '-nobrowse',
+        '-readonly',
+        '-mountpoint',
+        mountDir,
+      ]);
+
+      const entries = fs.readdirSync(mountDir);
+      const appEntry = entries.find((e) => e.endsWith('.app'));
+      if (!appEntry) {
+        await execFileAsync('hdiutil', ['detach', mountDir, '-force']).catch(() => {});
+        throw new Error('更新パッケージ内に Kiroku.app が見つかりませんでした');
+      }
+      const sourceApp = path.join(mountDir, appEntry);
+      const pid = process.pid;
+
+      const scriptPath = path.join(app.getPath('temp'), `kiroku-apply-${Date.now()}.sh`);
+      const scriptBody = `#!/bin/sh
+while kill -0 ${pid} 2>/dev/null; do
+  sleep 0.2
+done
+rm -rf "${targetApp}"
+ditto "${sourceApp}" "${targetApp}"
+xattr -cr "${targetApp}" 2>/dev/null || true
+hdiutil detach "${mountDir}" -force >/dev/null 2>&1 || true
+rmdir "${mountDir}" 2>/dev/null || true
+open "${targetApp}"
+rm -f "${scriptPath}"
+`;
+      fs.writeFileSync(scriptPath, scriptBody, { mode: 0o755 });
+
+      onProgress?.({
+        percent: 100,
+        receivedBytes: 0,
+        totalBytes: 0,
+        stage: '更新完了！Kiroku を自動再起動しています...',
+        status: 'completed',
+        message: '自動再起動しています...',
+      });
+
+      const child = spawn('/bin/sh', [scriptPath], {
+        detached: true,
+        stdio: 'ignore',
+      });
+      child.unref();
+
+      setTimeout(() => {
+        app.exit(0);
+      }, 450);
+
+      return {
+        ok: true,
+        autoRestarting: true,
+        message: '更新を適用して Kiroku を自動再起動します。',
+      };
+    }
+  }
+
+  // 開発モード起動時やフォールバック時は直接開く
+  const errMsg = await shell.openPath(filePath);
+  if (errMsg) {
+    throw new Error(`更新ファイルを開けませんでした: ${errMsg}`);
+  }
+  return {
+    ok: true,
+    autoRestarting: false,
+    message: '更新ファイルを開きました。画面の案内に沿って完了してください。',
+  };
+}
+
+export async function downloadAndInstallConohaUpdate(
+  downloadUrl: string,
+  fileName: string,
+  onProgress?: (p: UpdateDownloadProgress) => void
+): Promise<{ savedPath: string; fileName: string; autoRestarting: boolean; message: string }> {
+  const dl = await downloadConohaUpdate(downloadUrl, fileName, onProgress);
+  const applied = await applyUpdateAndRelaunch(dl.savedPath, onProgress);
+  return {
+    savedPath: dl.savedPath,
+    fileName: dl.fileName,
+    autoRestarting: applied.autoRestarting,
+    message: applied.message,
+  };
 }
 
 export async function openDownloadedUpdate(filePath: string): Promise<boolean> {
@@ -545,14 +768,13 @@ export async function downloadAndOpenUpdate(
       fileName = fileName || info.fileName;
     } else if (!fileName) {
       try {
-        fileName = path.basename(new URL(downloadUrl).pathname) || 'Kiroku-update.dmg';
+        fileName = path.basename(new URL(downloadUrl).pathname) || (process.platform === 'win32' ? 'Kiroku-Setup.exe' : 'Kiroku-update.dmg');
       } catch {
-        fileName = 'Kiroku-update.dmg';
+        fileName = process.platform === 'win32' ? 'Kiroku-Setup.exe' : 'Kiroku-update.dmg';
       }
     }
 
-    const res = await downloadConohaUpdate(downloadUrl, fileName, onProgress);
-    await openDownloadedUpdate(res.savedPath);
+    const res = await downloadAndInstallConohaUpdate(downloadUrl, fileName, onProgress);
     return {
       ok: true,
       savedPath: res.savedPath,

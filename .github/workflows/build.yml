@@ -1,4 +1,4 @@
-name: Build & Release Kiroku (Mac arm64 / Mac Intel / Windows ZIP / latest)
+name: Build & Release Kiroku (Mac arm64 / Mac Intel / Win Setup.exe & ZIP / latest)
 
 on:
   push:
@@ -25,9 +25,11 @@ jobs:
             build_cmd: npm run dist:mac:intel -- --publish never
             artifact_pattern: release/*mac-x64.dmg
           - os: windows-latest
-            platform: win-x64-zip
+            platform: win-x64
             build_cmd: npm run dist:win -- --publish never
-            artifact_pattern: release/*win-x64.zip
+            artifact_pattern: |
+              release/*win-x64-Setup.exe
+              release/*win-x64.zip
 
     runs-on: ${{ matrix.os }}
 
@@ -68,11 +70,11 @@ jobs:
           path: artifacts
           merge-multiple: true
 
-      - name: Publish to GitHub Release (v3.7.6)
+      - name: Publish to GitHub Release (v3.7.7)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v3.7.6
-          name: Kiroku v3.7.6
+          tag_name: v3.7.7
+          name: Kiroku v3.7.7
           make_latest: false
           files: |
             artifacts/*
@@ -84,7 +86,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: Kiroku Latest (v3.7.6)
+          name: Kiroku Latest (v3.7.7)
           make_latest: true
           files: |
             artifacts/*

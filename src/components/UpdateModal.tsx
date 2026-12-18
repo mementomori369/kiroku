@@ -4,7 +4,6 @@ import {
   AlertCircle,
   CheckCircle2,
   Download,
-  FolderOpen,
   RefreshCw,
   X,
 } from 'lucide-react';
@@ -30,15 +29,15 @@ function formatMB(bytes: number): string {
 function makeFallbackResult(): UpdateCheckResult {
   return {
     ok: true,
-    currentVersion: '3.7.6',
-    latestVersion: '3.7.6',
+    currentVersion: '3.7.7',
+    latestVersion: '3.7.7',
     isLatest: true,
     hasUpdate: false,
     releaseDate: '',
     notes: [],
     downloadUrl: '',
     fileName: '',
-    platformKey: 'mac_arm64',
+    platformKey: navigator.userAgent.includes('Windows') ? 'win_x64' : 'mac_arm64',
     serverUrl: '',
   };
 }
@@ -54,9 +53,9 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
   const [closedLocally, setClosedLocally] = useState(false);
   const [checking, setChecking] = useState(false);
   const [result, setResult] = useState<UpdateCheckResult | null>(initialResult ?? null);
-  const [downloading, setDownloading] = useState(false);
+  const [updating, setUpdating] = useState(false);
   const [progress, setProgress] = useState<UpdateDownloadProgress | null>(null);
-  const [downloadedPath, setDownloadedPath] = useState<string | null>(null);
+  const [updateDoneMessage, setUpdateDoneMessage] = useState<string | null>(null);
   const [downloadError, setDownloadError] = useState<string | null>(null);
 
   const mountedRef = useRef(true);
@@ -115,7 +114,6 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
         return;
       }
 
-      // クライアント側でも最大10秒で確実に完了させる安全タイムアウト
       const timeoutGuard = new Promise<UpdateCheckResult>((resolve) => {
         setTimeout(() => resolve(makeFallbackResult()), 10000);
       });
@@ -141,7 +139,6 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
     }
   }, []);
 
-  // 表示開始時に1回だけチェック実行（親再描画による無限ループを完全防止）
   useEffect(() => {
     if (!isVisible) return;
     mountedRef.current = true;
@@ -171,31 +168,42 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
     };
   }, [isVisible, runCheck, handleClose]);
 
-  const handleDownload = async (e: React.MouseEvent) => {
+  const handleOneClickUpdate = async (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    if (!result?.downloadUrl || typeof window.kirokuAPI?.downloadConohaUpdate !== 'function') return;
-    setDownloading(true);
+    if (!result?.downloadUrl) return;
+    const api = (window as any)?.kirokuAPI;
+    const installFn =
+      typeof api?.installConohaUpdate === 'function'
+        ? api.installConohaUpdate
+        : typeof api?.downloadConohaUpdate === 'function'
+          ? api.downloadConohaUpdate
+          : null;
+    if (!installFn) return;
+
+    setUpdating(true);
     setDownloadError(null);
-    setDownloadedPath(null);
+    setUpdateDoneMessage(null);
     setProgress({
       percent: 2,
       receivedBytes: 0,
       totalBytes: 0,
-      stage: lang === 'ja' ? 'ダウンロードを準備しています...' : 'Preparing download...',
+      stage: lang === 'ja' ? '更新データをダウンロードしています...' : 'Downloading update...',
     });
     try {
-      const res = await window.kirokuAPI.downloadConohaUpdate(
-        result.downloadUrl,
-        result.fileName
-      );
+      const res = await installFn(result.downloadUrl, result.fileName);
       if (!mountedRef.current) return;
-      setDownloadedPath(res.savedPath);
+      setUpdateDoneMessage(
+        res?.message ||
+          (lang === 'ja'
+            ? '更新を適用しています。完了後にアプリが自動で再起動します。'
+            : 'Applying update. The app will restart automatically.')
+      );
     } catch (err) {
       if (!mountedRef.current) return;
       setDownloadError(err instanceof Error ? err.message : String(err));
     } finally {
-      if (mountedRef.current) setDownloading(false);
+      if (mountedRef.current) setUpdating(false);
     }
   };
 
@@ -206,17 +214,17 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
       ? 'macOS (Apple Silicon)'
       : result?.platformKey === 'mac_x64'
         ? 'macOS (Intel)'
-        : 'Windows (ZIP版)';
+        : 'Windows (64-bit)';
 
-  const currentVer = result?.currentVersion || '3.7.6';
+  const currentVer = result?.currentVersion || '3.7.7';
   const latestVer = result?.latestVersion || currentVer;
-  const showUpToDate = !checking && (!result || result.isLatest || !result.hasUpdate) && !downloadedPath;
+  const showUpToDate = !checking && (!result || result.isLatest || !result.hasUpdate) && !updateDoneMessage;
 
   const modalContent = (
     <div
       style={NO_DRAG_STYLE}
       onClick={(e) => {
-        if (e.target === e.currentTarget) handleClose(e);
+        if (e.target === e.currentTarget && !updating) handleClose(e);
       }}
       className="fixed inset-0 z-[99999] flex items-center justify-center bg-black/75 backdrop-blur-md p-4 select-none"
     >
@@ -228,7 +236,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
         <div className="flex items-center justify-between border-b border-white/10 px-5 py-3.5">
           <div className="flex items-center gap-2">
             <RefreshCw
-              className={`h-4 w-4 ${checking ? 'animate-spin' : ''}`}
+              className={`h-4 w-4 ${checking || updating ? 'animate-spin' : ''}`}
               style={{ color: 'var(--accent)' }}
             />
             <h3 className="text-sm font-semibold text-white">
@@ -291,7 +299,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
             </div>
           )}
 
-          {!checking && result?.ok && result.hasUpdate && (
+          {!checking && result?.ok && result.hasUpdate && !updateDoneMessage && (
             <div className="flex flex-col gap-3 rounded-xl border border-white/12 bg-white/[0.04] p-4">
               <div className="flex items-center justify-between">
                 <span className="text-sm font-bold text-white">
@@ -310,10 +318,15 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
                   ))}
                 </ul>
               )}
+              <p className="text-[11px] text-zinc-400">
+                {lang === 'ja'
+                  ? '「今すぐ更新」を押すとダウンロードからインストール・再起動まで自動で完了します。'
+                  : 'Click Update Now to download, install, and restart automatically.'}
+              </p>
             </div>
           )}
 
-          {downloading && progress && (
+          {updating && progress && (
             <div className="flex flex-col gap-2 rounded-xl border border-white/12 bg-black/35 p-4">
               <div className="flex items-center justify-between text-xs">
                 <span className="text-zinc-200 truncate">{progress.stage}</span>
@@ -328,12 +341,12 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
                   }}
                 />
               </div>
-              <div className="flex justify-between text-[11px] text-zinc-400 font-mono">
-                <span>{formatMB(progress.receivedBytes)}</span>
-                <span>
-                  {progress.totalBytes > 0 ? formatMB(progress.totalBytes) : 'サイズ取得中'}
-                </span>
-              </div>
+              {progress.totalBytes > 0 && (
+                <div className="flex justify-between text-[11px] text-zinc-400 font-mono">
+                  <span>{formatMB(progress.receivedBytes)}</span>
+                  <span>{formatMB(progress.totalBytes)}</span>
+                </div>
+              )}
             </div>
           )}
 
@@ -344,38 +357,10 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
             </div>
           )}
 
-          {downloadedPath && (
-            <div className="flex flex-col gap-3 rounded-xl border border-emerald-500/35 bg-emerald-500/10 p-4">
-              <div className="flex items-center gap-2 text-emerald-200">
-                <CheckCircle2 className="h-5 w-5 text-emerald-400 shrink-0" />
-                <span className="text-sm font-semibold text-white">
-                  {lang === 'ja'
-                    ? '更新データのダウンロードが完了しました！'
-                    : 'Update downloaded successfully!'}
-                </span>
-              </div>
-              <p className="text-[11px] text-zinc-300 break-all font-mono select-text">
-                {downloadedPath}
-              </p>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  style={NO_DRAG_STYLE}
-                  onClick={() => window.kirokuAPI?.openDownloadedUpdate?.(downloadedPath)}
-                  className="kiroku-btn-primary flex-1 rounded-xl py-2 text-xs font-bold cursor-pointer"
-                >
-                  {lang === 'ja' ? 'ファイルを開いて更新する' : 'Open Installer / ZIP'}
-                </button>
-                <button
-                  type="button"
-                  style={NO_DRAG_STYLE}
-                  onClick={() => window.kirokuAPI?.revealDownloadedUpdate?.(downloadedPath)}
-                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs text-zinc-200 hover:bg-white/10 cursor-pointer"
-                >
-                  <FolderOpen className="h-3.5 w-3.5" />
-                  <span>{lang === 'ja' ? 'フォルダ表示' : 'Show'}</span>
-                </button>
-              </div>
+          {updateDoneMessage && (
+            <div className="flex items-center gap-3 rounded-xl border border-emerald-500/35 bg-emerald-500/12 p-4 text-xs text-emerald-100">
+              <CheckCircle2 className="h-5 w-5 text-emerald-400 shrink-0" />
+              <span className="text-sm font-semibold text-white">{updateDoneMessage}</span>
             </div>
           )}
         </div>
@@ -384,7 +369,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
           <button
             type="button"
             style={NO_DRAG_STYLE}
-            disabled={checking || downloading}
+            disabled={checking || updating}
             onClick={(e) => {
               e.stopPropagation();
               runCheck();
@@ -396,31 +381,32 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
           </button>
 
           <div className="flex items-center gap-2">
-            {result?.ok && result.hasUpdate && !downloadedPath && (
+            {result?.ok && result.hasUpdate && !updateDoneMessage && (
               <button
                 type="button"
                 style={NO_DRAG_STYLE}
-                disabled={downloading}
-                onClick={handleDownload}
+                disabled={updating}
+                onClick={handleOneClickUpdate}
                 className="kiroku-btn-primary inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-xs font-bold disabled:opacity-40 cursor-pointer"
               >
                 <Download className="h-3.5 w-3.5" />
                 <span>
-                  {downloading
+                  {updating
                     ? lang === 'ja'
-                      ? 'ダウンロード中...'
-                      : 'Downloading...'
+                      ? '更新中...'
+                      : 'Updating...'
                     : lang === 'ja'
-                      ? `v${result.latestVersion} をダウンロード`
-                      : `Download v${result.latestVersion}`}
+                      ? `v${result.latestVersion} へ今すぐ更新`
+                      : `Update to v${result.latestVersion}`}
                 </span>
               </button>
             )}
             <button
               type="button"
               style={NO_DRAG_STYLE}
+              disabled={updating}
               onClick={handleClose}
-              className="rounded-xl border border-white/12 bg-white/5 px-4 py-2 text-xs text-zinc-200 hover:bg-white/15 cursor-pointer"
+              className="rounded-xl border border-white/12 bg-white/5 px-4 py-2 text-xs text-zinc-200 hover:bg-white/15 disabled:opacity-40 cursor-pointer"
             >
               {lang === 'ja' ? '閉じる' : 'Close'}
             </button>

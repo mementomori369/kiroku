@@ -104,6 +104,7 @@ export interface KirokuAPI {
   selectFaceModel: () => Promise<ColorizerStatus | null>;
   checkConohaUpdate: () => Promise<UpdateCheckResult>;
   downloadConohaUpdate: (downloadUrl: string, fileName: string) => Promise<{ savedPath: string; fileName: string }>;
+  installConohaUpdate: (downloadUrl: string, fileName: string) => Promise<{ savedPath: string; fileName: string; autoRestarting: boolean; message: string }>;
   openDownloadedUpdate: (filePath: string) => Promise<boolean>;
   revealDownloadedUpdate: (filePath: string) => Promise<boolean>;
   onUpdateProgress: (cb: (p: UpdateDownloadProgress) => void) => () => void;

@@ -37,6 +37,8 @@ contextBridge.exposeInMainWorld('kirokuAPI', {
   checkConohaUpdate: () => ipcRenderer.invoke('update:check'),
   downloadConohaUpdate: (downloadUrl: string, fileName: string) =>
     ipcRenderer.invoke('update:download', { downloadUrl, fileName }),
+  installConohaUpdate: (downloadUrl: string, fileName: string) =>
+    ipcRenderer.invoke('update:install', { downloadUrl, fileName }),
   openDownloadedUpdate: (filePath: string) => ipcRenderer.invoke('update:open', filePath),
   revealDownloadedUpdate: (filePath: string) => ipcRenderer.invoke('update:reveal', filePath),
   onUpdateProgress: (cb: (p: any) => void) => {

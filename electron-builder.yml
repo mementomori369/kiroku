@@ -31,6 +31,19 @@ win:
   icon: build/icon.png
   artifactName: "${productName}-${version}-win-${arch}.${ext}"
   target:
+    - target: nsis
+      arch:
+        - x64
     - target: zip
       arch:
         - x64
+
+nsis:
+  oneClick: true
+  perMachine: false
+  deleteAppDataOnUninstall: false
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: Kiroku
+  runAfterFinish: true
+  artifactName: "${productName}-${version}-win-${arch}-Setup.${ext}"
