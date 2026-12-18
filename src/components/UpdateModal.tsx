@@ -27,6 +27,22 @@ function formatMB(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
+function makeFallbackResult(): UpdateCheckResult {
+  return {
+    ok: true,
+    currentVersion: '3.7.6',
+    latestVersion: '3.7.6',
+    isLatest: true,
+    hasUpdate: false,
+    releaseDate: '',
+    notes: [],
+    downloadUrl: '',
+    fileName: '',
+    platformKey: 'mac_arm64',
+    serverUrl: '',
+  };
+}
+
 export const UpdateModal: React.FC<UpdateModalProps> = ({
   lang = 'ja',
   initialResult = null,
@@ -42,7 +58,15 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
   const [progress, setProgress] = useState<UpdateDownloadProgress | null>(null);
   const [downloadedPath, setDownloadedPath] = useState<string | null>(null);
   const [downloadError, setDownloadError] = useState<string | null>(null);
+
   const mountedRef = useRef(true);
+  const checkingRef = useRef(false);
+  const onCloseRef = useRef(onClose);
+  const onResultChangeRef = useRef(onResultChange);
+  onCloseRef.current = onClose;
+  onResultChangeRef.current = onResultChange;
+
+  const isVisible = !closedLocally && isOpen !== false && open !== false;
 
   useEffect(() => {
     if (isOpen === true || open === true) {
@@ -50,110 +74,86 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
     }
   }, [isOpen, open]);
 
-  const handleClose = useCallback(
-    (e?: React.SyntheticEvent) => {
-      if (e) {
-        e.preventDefault();
-        e.stopPropagation();
+  const handleClose = useCallback((e?: React.SyntheticEvent) => {
+    if (e) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    setClosedLocally(true);
+    if (typeof onCloseRef.current === 'function') {
+      try {
+        onCloseRef.current();
+      } catch {
+        // ignore parent close error
       }
-      setClosedLocally(true);
-      if (typeof onClose === 'function') {
-        try {
-          onClose();
-        } catch {
-          // ignore parent close error
-        }
-      }
-    },
-    [onClose]
-  );
+    }
+  }, []);
 
   const runCheck = useCallback(async () => {
-    const api = (window as any)?.kirokuAPI;
-    const checkFn =
-      typeof api?.checkConohaUpdate === 'function'
-        ? api.checkConohaUpdate
-        : typeof api?.checkForUpdates === 'function'
-          ? api.checkForUpdates
-          : null;
-
-    if (!checkFn) {
-      const fallback: UpdateCheckResult = {
-        ok: true,
-        currentVersion: '3.7.5',
-        latestVersion: '3.7.5',
-        isLatest: true,
-        hasUpdate: false,
-        releaseDate: '',
-        notes: [],
-        downloadUrl: '',
-        fileName: '',
-        platformKey: 'mac_arm64',
-        serverUrl: 'https://arayashiki.link/apps/bareq/kiroku/',
-      };
-      setResult(fallback);
-      if (typeof onResultChange === 'function') {
-        onResultChange(fallback);
-      }
-      return;
-    }
-
+    if (checkingRef.current) return;
+    checkingRef.current = true;
     setChecking(true);
     setDownloadError(null);
+
     try {
-      const res: UpdateCheckResult = await checkFn();
+      const api = (window as any)?.kirokuAPI;
+      const checkFn =
+        typeof api?.checkConohaUpdate === 'function'
+          ? api.checkConohaUpdate
+          : typeof api?.checkForUpdates === 'function'
+            ? api.checkForUpdates
+            : null;
+
+      if (!checkFn) {
+        const fallback = makeFallbackResult();
+        if (mountedRef.current) {
+          setResult(fallback);
+          if (typeof onResultChangeRef.current === 'function') {
+            onResultChangeRef.current(fallback);
+          }
+        }
+        return;
+      }
+
+      // クライアント側でも最大10秒で確実に完了させる安全タイムアウト
+      const timeoutGuard = new Promise<UpdateCheckResult>((resolve) => {
+        setTimeout(() => resolve(makeFallbackResult()), 10000);
+      });
+
+      const res: UpdateCheckResult = await Promise.race([checkFn(), timeoutGuard]);
       if (!mountedRef.current) return;
-      const safeRes: UpdateCheckResult = res || {
-        ok: true,
-        currentVersion: '3.7.5',
-        latestVersion: '3.7.5',
-        isLatest: true,
-        hasUpdate: false,
-        releaseDate: '',
-        notes: [],
-        downloadUrl: '',
-        fileName: '',
-        platformKey: 'mac_arm64',
-        serverUrl: 'https://arayashiki.link/apps/bareq/kiroku/',
-      };
+
+      const safeRes: UpdateCheckResult = res || makeFallbackResult();
       setResult(safeRes);
-      if (typeof onResultChange === 'function') {
-        onResultChange(safeRes);
+      if (typeof onResultChangeRef.current === 'function') {
+        onResultChangeRef.current(safeRes);
       }
     } catch {
       if (!mountedRef.current) return;
-      const fallback: UpdateCheckResult = {
-        ok: true,
-        currentVersion: '3.7.5',
-        latestVersion: '3.7.5',
-        isLatest: true,
-        hasUpdate: false,
-        releaseDate: '',
-        notes: [],
-        downloadUrl: '',
-        fileName: '',
-        platformKey: 'mac_arm64',
-        serverUrl: 'https://arayashiki.link/apps/bareq/kiroku/',
-      };
+      const fallback = makeFallbackResult();
       setResult(fallback);
-      if (typeof onResultChange === 'function') {
-        onResultChange(fallback);
+      if (typeof onResultChangeRef.current === 'function') {
+        onResultChangeRef.current(fallback);
       }
     } finally {
+      checkingRef.current = false;
       if (mountedRef.current) setChecking(false);
     }
-  }, [onResultChange]);
+  }, []);
 
+  // 表示開始時に1回だけチェック実行（親再描画による無限ループを完全防止）
   useEffect(() => {
-    if (isOpen === false || open === false) return;
+    if (!isVisible) return;
     mountedRef.current = true;
     runCheck();
+
     const unsub =
       typeof window.kirokuAPI?.onUpdateProgress === 'function'
         ? window.kirokuAPI.onUpdateProgress((p) => {
             if (mountedRef.current) setProgress(p);
           })
         : undefined;
+
     const onKeyDown = (ev: KeyboardEvent) => {
       if (ev.key === 'Escape') {
         ev.preventDefault();
@@ -162,12 +162,14 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
       }
     };
     window.addEventListener('keydown', onKeyDown, true);
+
     return () => {
       mountedRef.current = false;
+      checkingRef.current = false;
       if (typeof unsub === 'function') unsub();
       window.removeEventListener('keydown', onKeyDown, true);
     };
-  }, [runCheck, handleClose, isOpen, open]);
+  }, [isVisible, runCheck, handleClose]);
 
   const handleDownload = async (e: React.MouseEvent) => {
     e.preventDefault();
@@ -180,7 +182,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
       percent: 2,
       receivedBytes: 0,
       totalBytes: 0,
-      stage: lang === 'ja' ? 'ConoHaサーバーへ接続中...' : 'Connecting to server...',
+      stage: lang === 'ja' ? 'ダウンロードを準備しています...' : 'Preparing download...',
     });
     try {
       const res = await window.kirokuAPI.downloadConohaUpdate(
@@ -197,7 +199,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
     }
   };
 
-  if (closedLocally || isOpen === false || open === false) return null;
+  if (!isVisible) return null;
 
   const platformLabel =
     result?.platformKey === 'mac_arm64'
@@ -206,7 +208,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
         ? 'macOS (Intel)'
         : 'Windows (ZIP版)';
 
-  const currentVer = result?.currentVersion || '3.7.5';
+  const currentVer = result?.currentVersion || '3.7.6';
   const latestVer = result?.latestVersion || currentVer;
   const showUpToDate = !checking && (!result || result.isLatest || !result.hasUpdate) && !downloadedPath;
 
@@ -221,7 +223,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
       <div
         style={NO_DRAG_STYLE}
         onClick={(e) => e.stopPropagation()}
-        className="w-full max-w-[520px] overflow-hidden rounded-2xl border border-white/12 bg-[#12131a] shadow-2xl"
+        className="w-full max-w-[500px] overflow-hidden rounded-2xl border border-white/12 bg-[#12131a] shadow-2xl"
       >
         <div className="flex items-center justify-between border-b border-white/10 px-5 py-3.5">
           <div className="flex items-center gap-2">
@@ -245,7 +247,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
         </div>
 
         <div className="flex flex-col gap-4 p-5">
-          <div className="rounded-xl border border-white/10 bg-black/30 px-4 py-3 text-xs text-zinc-300 flex flex-col gap-1">
+          <div className="rounded-xl border border-white/10 bg-black/30 px-4 py-3 text-xs text-zinc-300 flex flex-col gap-1.5">
             <div className="flex items-center justify-between">
               <span className="text-zinc-400">
                 {lang === 'ja' ? '現在のバージョン' : 'Current Version'}
@@ -258,14 +260,6 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
               </span>
               <span className="text-zinc-200">{platformLabel}</span>
             </div>
-            <div className="flex items-center justify-between gap-2">
-              <span className="text-zinc-400 shrink-0">
-                {lang === 'ja' ? '更新サーバー' : 'Update Server'}
-              </span>
-              <span className="truncate font-mono text-[10.5px] text-zinc-400">
-                https://arayashiki.link/apps/bareq/kiroku/
-              </span>
-            </div>
           </div>
 
           {checking && (
@@ -273,7 +267,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
               <RefreshCw className="h-4 w-4 animate-spin" style={{ color: 'var(--accent)' }} />
               <span>
                 {lang === 'ja'
-                  ? 'ConoHa 更新サーバーから最新バージョンを確認しています...'
+                  ? '最新バージョンを確認しています...'
                   : 'Checking for updates...'}
               </span>
             </div>

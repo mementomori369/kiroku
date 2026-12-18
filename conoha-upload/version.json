@@ -1,16 +1,16 @@
 {
-  "version": "3.7.5",
+  "version": "3.7.6",
   "releaseDate": "2026-12-18",
   "notes": [
-    "更新確認モーダルで発生していた「n is not a function」エラーを完全修正",
-    "最新バージョン時はHTTP 404等のエラーを出さず「最新バージョンのため更新は不要です」と表示",
-    "ConoHa更新サーバー（SSL共有証明書対応）＋GitHub Releases自動フォールバックに対応",
+    "更新確認が「確認しています...」のまま進まなくなる無限ループ不具合を完全修正",
+    "更新画面から不要なサーバー名・サーバーURL表示を削除し、シンプルな表示へ改善",
+    "最新バージョン時はエラーを出さず「最新バージョンのため更新は不要です」と表示",
     "修復した写真のローカル無料AI動画化（内蔵2.5D AI立体シネマティック動画）を搭載",
-    "macOS（Apple Silicon / Intel 両対応 .dmg）＆ Windows（ZIP版）＋ latest リリース自動ビルドに対応"
+    "macOS（Apple Silicon / Intel 両対応 .dmg）＆ Windows（ZIP版）に対応"
   ],
   "downloads": {
-    "mac_arm64": "https://arayashiki.link/apps/bareq/kiroku/Kiroku-3.7.5-mac-arm64.dmg",
-    "mac_x64": "https://arayashiki.link/apps/bareq/kiroku/Kiroku-3.7.5-mac-x64.dmg",
-    "win_x64": "https://arayashiki.link/apps/bareq/kiroku/Kiroku-3.7.5-win-x64.zip"
+    "mac_arm64": "https://arayashiki.link/apps/bareq/kiroku/Kiroku-3.7.6-mac-arm64.dmg",
+    "mac_x64": "https://arayashiki.link/apps/bareq/kiroku/Kiroku-3.7.6-mac-x64.dmg",
+    "win_x64": "https://arayashiki.link/apps/bareq/kiroku/Kiroku-3.7.6-win-x64.zip"
   }
 }

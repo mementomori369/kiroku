@@ -45,6 +45,8 @@ export const VideoModal: React.FC<VideoModalProps> = ({
   const depthPixelsRef = useRef<{ data: Uint8ClampedArray; w: number; h: number } | null>(null);
   const srcPixelsRef = useRef<{ data: Uint8ClampedArray; w: number; h: number } | null>(null);
   const rafRef = useRef<number | null>(null);
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
 
   const [preparingDepth, setPreparingDepth] = useState(true);
   const [depthPreviewUrl, setDepthPreviewUrl] = useState<string | null>(null);
@@ -60,24 +62,21 @@ export const VideoModal: React.FC<VideoModalProps> = ({
   const [savedVideoPath, setSavedVideoPath] = useState<string | null>(null);
   const [exportError, setExportError] = useState<string | null>(null);
 
-  const handleClose = useCallback(
-    (e?: React.SyntheticEvent) => {
-      if (e) {
-        e.preventDefault();
-        e.stopPropagation();
+  const handleClose = useCallback((e?: React.SyntheticEvent) => {
+    if (e) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
+    if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    setClosedLocally(true);
+    if (typeof onCloseRef.current === 'function') {
+      try {
+        onCloseRef.current();
+      } catch {
+        // ignore
       }
-      if (rafRef.current) cancelAnimationFrame(rafRef.current);
-      setClosedLocally(true);
-      if (typeof onClose === 'function') {
-        try {
-          onClose();
-        } catch {
-          // ignore
-        }
-      }
-    },
-    [onClose]
-  );
+    }
+  }, []);
 
   useEffect(() => {
     const onKeyDown = (ev: KeyboardEvent) => {

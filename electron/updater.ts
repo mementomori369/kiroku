@@ -59,7 +59,7 @@ function getCurrentVersion(): string {
   } catch {
     // fallback
   }
-  return app.getVersion() || '3.7.5';
+  return app.getVersion() || '3.7.6';
 }
 
 function getPlatformKey(): 'mac_arm64' | 'mac_x64' | 'win_x64' {
@@ -138,6 +138,20 @@ function fetchTextOnce(
   extraHeaders: Record<string, string> = {}
 ): Promise<string> {
   return new Promise((resolve, reject) => {
+    let settled = false;
+    const finishResolve = (val: string) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(hardTimer);
+      resolve(val);
+    };
+    const finishReject = (err: Error) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(hardTimer);
+      reject(err);
+    };
+
     const parsed = new URL(targetUrl);
     const isHttps = parsed.protocol === 'https:';
     const client = isHttps ? https : http;
@@ -147,7 +161,7 @@ function fetchTextOnce(
         'Cache-Control': 'no-cache',
         ...extraHeaders,
       },
-      timeout: 12000,
+      timeout: 5500,
     };
     if (isHttps && isTrustedConohaHost(parsed.hostname)) {
       reqOptions.agent = createConohaHttpsAgent(parsed.hostname, relaxedTls);
@@ -158,25 +172,32 @@ function fetchTextOnce(
       if ([301, 302, 303, 307, 308].includes(status) && res.headers.location && redirects > 0) {
         const nextUrl = new URL(res.headers.location, targetUrl).toString();
         res.resume();
-        fetchTextOnce(nextUrl, redirects - 1, relaxedTls, extraHeaders).then(resolve, reject);
+        fetchTextOnce(nextUrl, redirects - 1, relaxedTls, extraHeaders).then(finishResolve, finishReject);
         return;
       }
       if (status < 200 || status >= 300) {
         res.resume();
         const err = new Error(`HTTP ${status}`) as Error & { statusCode?: number };
         err.statusCode = status;
-        reject(err);
+        finishReject(err);
         return;
       }
       const chunks: Buffer[] = [];
       res.on('data', (c) => chunks.push(Buffer.isBuffer(c) ? c : Buffer.from(c)));
-      res.on('end', () => resolve(Buffer.concat(chunks).toString('utf8')));
+      res.on('end', () => finishResolve(Buffer.concat(chunks).toString('utf8')));
+      res.on('error', (err) => finishReject(err));
     });
+
+    const hardTimer = setTimeout(() => {
+      req.destroy();
+      finishReject(new Error('TIMEOUT'));
+    }, 6000);
+
     req.on('timeout', () => {
       req.destroy();
-      reject(new Error('TIMEOUT'));
+      finishReject(new Error('TIMEOUT'));
     });
-    req.on('error', (err) => reject(err));
+    req.on('error', (err) => finishReject(err));
   });
 }
 
@@ -223,11 +244,11 @@ function buildLatestUpToDateResult(
   };
 }
 
-export async function checkConohaUpdate(): Promise<UpdateCheckResult> {
+async function checkUpdateInternal(): Promise<UpdateCheckResult> {
   const currentVersion = getCurrentVersion();
   const platformKey = getPlatformKey();
 
-  // Step 1: ConoHa 更新サーバー（arayashiki.link/apps/bareq/kiroku/version.json）を最優先確認
+  // Step 1: メイン更新サーバーを確認
   try {
     const raw = await fetchTextSmart(`${CONOHA_MANIFEST_URL}?t=${Date.now()}`);
     const cleanRaw = raw.replace(/^\uFEFF/, '').trim();
@@ -261,10 +282,10 @@ export async function checkConohaUpdate(): Promise<UpdateCheckResult> {
       source: 'conoha',
     };
   } catch {
-    // ConoHa に未配置 (404) や一時エラー時は GitHub Releases へ自動フォールバック
+    // 未配置や一時エラー時はバックアップ先へフォールバック
   }
 
-  // Step 2: GitHub Releases (latest) を自動フォールバック確認
+  // Step 2: バックアップ（GitHub Releases）を確認
   try {
     const ghRaw = await fetchTextSmart(GITHUB_LATEST_API_URL, {
       Accept: 'application/vnd.github+json',
@@ -315,9 +336,22 @@ export async function checkConohaUpdate(): Promise<UpdateCheckResult> {
       source: 'github',
     };
   } catch {
-    // 未公開・オフライン時もエラーを出さず「最新のため更新不要」として安心表示
     return buildLatestUpToDateResult(currentVersion, currentVersion, platformKey, 'conoha');
   }
+}
+
+export async function checkConohaUpdate(): Promise<UpdateCheckResult> {
+  const currentVersion = getCurrentVersion();
+  const platformKey = getPlatformKey();
+
+  // 最大9秒で必ず完了させる全体ガード
+  const timeoutPromise = new Promise<UpdateCheckResult>((resolve) => {
+    setTimeout(() => {
+      resolve(buildLatestUpToDateResult(currentVersion, currentVersion, platformKey, 'conoha'));
+    }, 9000);
+  });
+
+  return Promise.race([checkUpdateInternal(), timeoutPromise]);
 }
 
 export function downloadConohaUpdate(
