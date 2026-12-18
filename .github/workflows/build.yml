@@ -1,4 +1,4 @@
-name: Build & Release Kiroku (latest & v*)
+name: Build & Release Kiroku (Mac arm64 / Mac Intel / Windows ZIP / latest)
 
 on:
   push:
@@ -68,11 +68,12 @@ jobs:
           path: artifacts
           merge-multiple: true
 
-      - name: Publish to GitHub Release (v3.7.4)
+      - name: Publish to GitHub Release (v3.7.5)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v3.7.4
-          name: Kiroku v3.7.4
+          tag_name: v3.7.5
+          name: Kiroku v3.7.5
+          make_latest: false
           files: |
             artifacts/*
             conoha-upload/version.json
@@ -83,7 +84,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: Kiroku Latest (v3.7.4)
+          name: Kiroku Latest (v3.7.5)
           make_latest: true
           files: |
             artifacts/*

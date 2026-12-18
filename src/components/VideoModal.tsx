@@ -11,13 +11,13 @@ import {
   X,
 } from 'lucide-react';
 
-interface VideoModalProps {
+export interface VideoModalProps {
   imageDataBase64: string;
   baseName: string;
   sourcePath?: string | null;
-  lang: 'ja' | 'en';
-  onClose: () => void;
-  onSavedToast: (msg: string, savedPath?: string) => void;
+  lang?: 'ja' | 'en';
+  onClose?: () => void;
+  onSavedToast?: (msg: string, savedPath?: string) => void;
 }
 
 type MotionPreset = 'dollyIn' | 'orbit3d' | 'breathe' | 'panSlow' | 'dollyOut';
@@ -36,7 +36,7 @@ export const VideoModal: React.FC<VideoModalProps> = ({
   imageDataBase64,
   baseName,
   sourcePath,
-  lang,
+  lang = 'ja',
   onClose,
   onSavedToast,
 }) => {
@@ -68,7 +68,13 @@ export const VideoModal: React.FC<VideoModalProps> = ({
       }
       if (rafRef.current) cancelAnimationFrame(rafRef.current);
       setClosedLocally(true);
-      onClose();
+      if (typeof onClose === 'function') {
+        try {
+          onClose();
+        } catch {
+          // ignore
+        }
+      }
     },
     [onClose]
   );
@@ -353,12 +359,14 @@ export const VideoModal: React.FC<VideoModalProps> = ({
 
       if (saved.saved && saved.filePath) {
         setSavedVideoPath(saved.filePath);
-        onSavedToast(
-          lang === 'ja'
-            ? `2.5D AI立体動画（.${picked.ext}）を保存しました！`
-            : `2.5D AI video (.${picked.ext}) saved!`,
-          saved.filePath
-        );
+        if (typeof onSavedToast === 'function') {
+          onSavedToast(
+            lang === 'ja'
+              ? `2.5D AI立体動画（.${picked.ext}）を保存しました！`
+              : `2.5D AI video (.${picked.ext}) saved!`,
+            saved.filePath
+          );
+        }
       }
     } catch (err) {
       setExportError(err instanceof Error ? err.message : String(err));
@@ -603,7 +611,7 @@ export const VideoModal: React.FC<VideoModalProps> = ({
                 <button
                   type="button"
                   style={NO_DRAG_STYLE}
-                  onClick={() => window.kirokuAPI?.revealDownloadedUpdate(savedVideoPath)}
+                  onClick={() => window.kirokuAPI?.revealDownloadedUpdate?.(savedVideoPath)}
                   className="inline-flex items-center justify-center gap-1.5 rounded-lg border border-white/15 bg-white/10 py-1.5 text-xs text-white hover:bg-white/20 cursor-pointer"
                 >
                   <FolderOpen className="h-3.5 w-3.5" />
@@ -619,3 +627,5 @@ export const VideoModal: React.FC<VideoModalProps> = ({
 
   return createPortal(modalContent, document.body);
 };
+
+export default VideoModal;

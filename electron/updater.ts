@@ -59,7 +59,7 @@ function getCurrentVersion(): string {
   } catch {
     // fallback
   }
-  return app.getVersion() || '3.7.4';
+  return app.getVersion() || '3.7.5';
 }
 
 function getPlatformKey(): 'mac_arm64' | 'mac_x64' | 'win_x64' {
@@ -67,6 +67,11 @@ function getPlatformKey(): 'mac_arm64' | 'mac_x64' | 'win_x64' {
     return process.arch === 'arm64' ? 'mac_arm64' : 'mac_x64';
   }
   return 'win_x64';
+}
+
+function extractSemver(raw: string): string {
+  const m = String(raw || '').match(/(\d+\.\d+\.\d+)/);
+  return m ? m[1] : '';
 }
 
 function compareSemver(a: string, b: string): number {
@@ -218,21 +223,16 @@ function buildLatestUpToDateResult(
   };
 }
 
-/**
- * 1) ConoHa 更新サーバー（arayashiki.link/apps/bareq/kiroku/version.json）を最優先確認
- * 2) ConoHa側が未配置(404)や一時障害のときは GitHub Releases を自動確認
- * 3) 現在バージョンが最新以上であれば、エラーを出さずに「最新（更新不要）」を返す
- */
 export async function checkConohaUpdate(): Promise<UpdateCheckResult> {
   const currentVersion = getCurrentVersion();
   const platformKey = getPlatformKey();
 
-  // --- Step 1: ConoHa サーバーを確認 ---
+  // Step 1: ConoHa 更新サーバー（arayashiki.link/apps/bareq/kiroku/version.json）を最優先確認
   try {
     const raw = await fetchTextSmart(`${CONOHA_MANIFEST_URL}?t=${Date.now()}`);
-    const cleanRaw = raw.replace(/^﻿/, '').trim();
+    const cleanRaw = raw.replace(/^\uFEFF/, '').trim();
     const manifest: ConohaManifest = JSON.parse(cleanRaw);
-    const latestVersion = String(manifest.version || currentVersion).replace(/^v/i, '');
+    const latestVersion = extractSemver(String(manifest.version || currentVersion)) || currentVersion;
     const cmp = compareSemver(latestVersion, currentVersion);
 
     if (cmp <= 0) {
@@ -261,18 +261,22 @@ export async function checkConohaUpdate(): Promise<UpdateCheckResult> {
       source: 'conoha',
     };
   } catch {
-    // ConoHa に未配置 or 一時エラーの場合は GitHub Releases へ自動フォールバック
+    // ConoHa に未配置 (404) や一時エラー時は GitHub Releases へ自動フォールバック
   }
 
-  // --- Step 2: GitHub Releases を自動フォールバック確認 ---
+  // Step 2: GitHub Releases (latest) を自動フォールバック確認
   try {
     const ghRaw = await fetchTextSmart(GITHUB_LATEST_API_URL, {
       Accept: 'application/vnd.github+json',
     });
     const rel = JSON.parse(ghRaw);
-    const tag = String(rel?.tag_name || '').replace(/^v/i, '');
-    if (!tag || compareSemver(tag, currentVersion) <= 0) {
-      return buildLatestUpToDateResult(currentVersion, tag || currentVersion, platformKey, 'github');
+    const ghVer =
+      extractSemver(String(rel?.tag_name || '')) ||
+      extractSemver(String(rel?.name || '')) ||
+      currentVersion;
+
+    if (!ghVer || compareSemver(ghVer, currentVersion) <= 0) {
+      return buildLatestUpToDateResult(currentVersion, ghVer || currentVersion, platformKey, 'github');
     }
 
     const assets: Array<{ name?: string; browser_download_url?: string }> = Array.isArray(rel?.assets)
@@ -285,8 +289,9 @@ export async function checkConohaUpdate(): Promise<UpdateCheckResult> {
           ? /mac-x64\.dmg$/i
           : /win-x64\.zip$/i;
     const matched = assets.find((a) => targetPattern.test(String(a.name || '')));
-    const downloadUrl = matched?.browser_download_url || `${CONOHA_BASE_URL}${getFallbackFileName(tag, platformKey)}`;
-    const fileName = matched?.name || getFallbackFileName(tag, platformKey);
+    const downloadUrl =
+      matched?.browser_download_url || `${CONOHA_BASE_URL}${getFallbackFileName(ghVer, platformKey)}`;
+    const fileName = matched?.name || getFallbackFileName(ghVer, platformKey);
     const bodyLines = String(rel?.body || '')
       .split(/\r?\n/)
       .map((s) => s.replace(/^[-*]\s*/, '').trim())
@@ -296,7 +301,7 @@ export async function checkConohaUpdate(): Promise<UpdateCheckResult> {
     return {
       ok: true,
       currentVersion,
-      latestVersion: tag,
+      latestVersion: ghVer,
       isLatest: false,
       hasUpdate: true,
       updateAvailable: true,
@@ -310,7 +315,7 @@ export async function checkConohaUpdate(): Promise<UpdateCheckResult> {
       source: 'github',
     };
   } catch {
-    // オフラインや未公開リリース時もエラー画面で邪魔せず「最新のため更新不要」と静かに案内
+    // 未公開・オフライン時もエラーを出さず「最新のため更新不要」として安心表示
     return buildLatestUpToDateResult(currentVersion, currentVersion, platformKey, 'conoha');
   }
 }

@@ -10,11 +10,14 @@ import {
 } from 'lucide-react';
 import type { UpdateCheckResult, UpdateDownloadProgress } from '../types';
 
-interface UpdateModalProps {
-  lang: 'ja' | 'en';
-  initialResult: UpdateCheckResult | null;
-  onResultChange: (res: UpdateCheckResult) => void;
-  onClose: () => void;
+export interface UpdateModalProps {
+  lang?: 'ja' | 'en';
+  initialResult?: UpdateCheckResult | null;
+  onResultChange?: (res: UpdateCheckResult) => void;
+  onClose?: () => void;
+  isOpen?: boolean;
+  open?: boolean;
+  [key: string]: unknown;
 }
 
 const NO_DRAG_STYLE = { WebkitAppRegion: 'no-drag' } as React.CSSProperties;
@@ -25,19 +28,27 @@ function formatMB(bytes: number): string {
 }
 
 export const UpdateModal: React.FC<UpdateModalProps> = ({
-  lang,
-  initialResult,
+  lang = 'ja',
+  initialResult = null,
   onResultChange,
   onClose,
+  isOpen,
+  open,
 }) => {
   const [closedLocally, setClosedLocally] = useState(false);
   const [checking, setChecking] = useState(false);
-  const [result, setResult] = useState<UpdateCheckResult | null>(initialResult);
+  const [result, setResult] = useState<UpdateCheckResult | null>(initialResult ?? null);
   const [downloading, setDownloading] = useState(false);
   const [progress, setProgress] = useState<UpdateDownloadProgress | null>(null);
   const [downloadedPath, setDownloadedPath] = useState<string | null>(null);
   const [downloadError, setDownloadError] = useState<string | null>(null);
   const mountedRef = useRef(true);
+
+  useEffect(() => {
+    if (isOpen === true || open === true) {
+      setClosedLocally(false);
+    }
+  }, [isOpen, open]);
 
   const handleClose = useCallback(
     (e?: React.SyntheticEvent) => {
@@ -46,27 +57,31 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
         e.stopPropagation();
       }
       setClosedLocally(true);
-      onClose();
+      if (typeof onClose === 'function') {
+        try {
+          onClose();
+        } catch {
+          // ignore parent close error
+        }
+      }
     },
     [onClose]
   );
 
   const runCheck = useCallback(async () => {
-    if (!window.kirokuAPI?.checkConohaUpdate) return;
-    setChecking(true);
-    setDownloadError(null);
-    try {
-      const res = await window.kirokuAPI.checkConohaUpdate();
-      if (!mountedRef.current) return;
-      setResult(res);
-      onResultChange(res);
-    } catch {
-      if (!mountedRef.current) return;
-      // 予期せぬ例外でもエラー画面にせず最新扱いとして安全表示
+    const api = (window as any)?.kirokuAPI;
+    const checkFn =
+      typeof api?.checkConohaUpdate === 'function'
+        ? api.checkConohaUpdate
+        : typeof api?.checkForUpdates === 'function'
+          ? api.checkForUpdates
+          : null;
+
+    if (!checkFn) {
       const fallback: UpdateCheckResult = {
         ok: true,
-        currentVersion: '3.7.4',
-        latestVersion: '3.7.4',
+        currentVersion: '3.7.5',
+        latestVersion: '3.7.5',
         isLatest: true,
         hasUpdate: false,
         releaseDate: '',
@@ -77,18 +92,68 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
         serverUrl: 'https://arayashiki.link/apps/bareq/kiroku/',
       };
       setResult(fallback);
-      onResultChange(fallback);
+      if (typeof onResultChange === 'function') {
+        onResultChange(fallback);
+      }
+      return;
+    }
+
+    setChecking(true);
+    setDownloadError(null);
+    try {
+      const res: UpdateCheckResult = await checkFn();
+      if (!mountedRef.current) return;
+      const safeRes: UpdateCheckResult = res || {
+        ok: true,
+        currentVersion: '3.7.5',
+        latestVersion: '3.7.5',
+        isLatest: true,
+        hasUpdate: false,
+        releaseDate: '',
+        notes: [],
+        downloadUrl: '',
+        fileName: '',
+        platformKey: 'mac_arm64',
+        serverUrl: 'https://arayashiki.link/apps/bareq/kiroku/',
+      };
+      setResult(safeRes);
+      if (typeof onResultChange === 'function') {
+        onResultChange(safeRes);
+      }
+    } catch {
+      if (!mountedRef.current) return;
+      const fallback: UpdateCheckResult = {
+        ok: true,
+        currentVersion: '3.7.5',
+        latestVersion: '3.7.5',
+        isLatest: true,
+        hasUpdate: false,
+        releaseDate: '',
+        notes: [],
+        downloadUrl: '',
+        fileName: '',
+        platformKey: 'mac_arm64',
+        serverUrl: 'https://arayashiki.link/apps/bareq/kiroku/',
+      };
+      setResult(fallback);
+      if (typeof onResultChange === 'function') {
+        onResultChange(fallback);
+      }
     } finally {
       if (mountedRef.current) setChecking(false);
     }
   }, [onResultChange]);
 
   useEffect(() => {
+    if (isOpen === false || open === false) return;
     mountedRef.current = true;
     runCheck();
-    const unsub = window.kirokuAPI?.onUpdateProgress?.((p) => {
-      if (mountedRef.current) setProgress(p);
-    });
+    const unsub =
+      typeof window.kirokuAPI?.onUpdateProgress === 'function'
+        ? window.kirokuAPI.onUpdateProgress((p) => {
+            if (mountedRef.current) setProgress(p);
+          })
+        : undefined;
     const onKeyDown = (ev: KeyboardEvent) => {
       if (ev.key === 'Escape') {
         ev.preventDefault();
@@ -99,15 +164,15 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
     window.addEventListener('keydown', onKeyDown, true);
     return () => {
       mountedRef.current = false;
-      unsub?.();
+      if (typeof unsub === 'function') unsub();
       window.removeEventListener('keydown', onKeyDown, true);
     };
-  }, [runCheck, handleClose]);
+  }, [runCheck, handleClose, isOpen, open]);
 
   const handleDownload = async (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    if (!result?.downloadUrl || !window.kirokuAPI?.downloadConohaUpdate) return;
+    if (!result?.downloadUrl || typeof window.kirokuAPI?.downloadConohaUpdate !== 'function') return;
     setDownloading(true);
     setDownloadError(null);
     setDownloadedPath(null);
@@ -132,7 +197,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
     }
   };
 
-  if (closedLocally) return null;
+  if (closedLocally || isOpen === false || open === false) return null;
 
   const platformLabel =
     result?.platformKey === 'mac_arm64'
@@ -141,7 +206,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
         ? 'macOS (Intel)'
         : 'Windows (ZIP版)';
 
-  const currentVer = result?.currentVersion || '3.7.4';
+  const currentVer = result?.currentVersion || '3.7.5';
   const latestVer = result?.latestVersion || currentVer;
   const showUpToDate = !checking && (!result || result.isLatest || !result.hasUpdate) && !downloadedPath;
 
@@ -244,7 +309,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
                   <span className="text-[11px] text-zinc-400">{result.releaseDate}</span>
                 )}
               </div>
-              {result.notes.length > 0 && (
+              {Array.isArray(result.notes) && result.notes.length > 0 && (
                 <ul className="list-disc pl-4 text-xs text-zinc-300 space-y-1">
                   {result.notes.map((n, i) => (
                     <li key={i}>{n}</li>
@@ -302,7 +367,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
                 <button
                   type="button"
                   style={NO_DRAG_STYLE}
-                  onClick={() => window.kirokuAPI?.openDownloadedUpdate(downloadedPath)}
+                  onClick={() => window.kirokuAPI?.openDownloadedUpdate?.(downloadedPath)}
                   className="kiroku-btn-primary flex-1 rounded-xl py-2 text-xs font-bold cursor-pointer"
                 >
                   {lang === 'ja' ? 'ファイルを開いて更新する' : 'Open Installer / ZIP'}
@@ -310,7 +375,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
                 <button
                   type="button"
                   style={NO_DRAG_STYLE}
-                  onClick={() => window.kirokuAPI?.revealDownloadedUpdate(downloadedPath)}
+                  onClick={() => window.kirokuAPI?.revealDownloadedUpdate?.(downloadedPath)}
                   className="inline-flex items-center gap-1.5 rounded-xl border border-white/15 bg-white/5 px-3 py-2 text-xs text-zinc-200 hover:bg-white/10 cursor-pointer"
                 >
                   <FolderOpen className="h-3.5 w-3.5" />
@@ -373,3 +438,5 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
 
   return createPortal(modalContent, document.body);
 };
+
+export default UpdateModal;

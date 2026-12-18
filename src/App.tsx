@@ -54,6 +54,7 @@ import { SetupModal } from './components/SetupModal';
 import { UpdateModal } from './components/UpdateModal';
 import { LicenseModal } from './components/LicenseModal';
 import { RepairModal } from './components/RepairModal';
+import { VideoModal } from './components/VideoModal';
 
 const ACCENT_PRESETS: { id: AccentPresetId; name: string; hex: string }[] = [
   { id: 'crimson', name: '紅 Crimson Red', hex: '#e63946' },
@@ -1932,6 +1933,10 @@ export default function App() {
           </button>
         </div>
       </footer>
+
+      
+
+      
 
       
 

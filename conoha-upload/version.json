@@ -1,15 +1,16 @@
 {
-  "version": "3.7.4",
+  "version": "3.7.5",
   "releaseDate": "2026-12-18",
   "notes": [
-    "最新バージョン時はエラーを一切表示せず「最新バージョンのため更新不要」と明確に表示するよう改善",
-    "ConoHa更新サーバー接続時のSSL証明書エラー対策を強化し、GitHub Releases自動フォールバックを追加",
-    "更新確認画面・動画化画面の確実なクローズ処理（×・閉じる・背景クリック・Escキー）を維持",
-    "修復した写真のローカル無料AI動画化（内蔵2.5D AI立体シネマティック動画）を搭載"
+    "更新確認モーダルで発生していた「n is not a function」エラーを完全修正",
+    "最新バージョン時はHTTP 404等のエラーを出さず「最新バージョンのため更新は不要です」と表示",
+    "ConoHa更新サーバー（SSL共有証明書対応）＋GitHub Releases自動フォールバックに対応",
+    "修復した写真のローカル無料AI動画化（内蔵2.5D AI立体シネマティック動画）を搭載",
+    "macOS（Apple Silicon / Intel 両対応 .dmg）＆ Windows（ZIP版）＋ latest リリース自動ビルドに対応"
   ],
   "downloads": {
-    "mac_arm64": "https://arayashiki.link/apps/bareq/kiroku/Kiroku-3.7.4-mac-arm64.dmg",
-    "mac_x64": "https://arayashiki.link/apps/bareq/kiroku/Kiroku-3.7.4-mac-x64.dmg",
-    "win_x64": "https://arayashiki.link/apps/bareq/kiroku/Kiroku-3.7.4-win-x64.zip"
+    "mac_arm64": "https://arayashiki.link/apps/bareq/kiroku/Kiroku-3.7.5-mac-arm64.dmg",
+    "mac_x64": "https://arayashiki.link/apps/bareq/kiroku/Kiroku-3.7.5-mac-x64.dmg",
+    "win_x64": "https://arayashiki.link/apps/bareq/kiroku/Kiroku-3.7.5-win-x64.zip"
   }
 }
