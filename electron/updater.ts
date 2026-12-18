@@ -61,7 +61,7 @@ function getCurrentVersion(): string {
   } catch {
     // fallback
   }
-  return app.getVersion() || '3.7.7';
+  return app.getVersion() || '3.7.8';
 }
 
 function getPlatformKey(): 'mac_arm64' | 'mac_x64' | 'win_x64' {
@@ -250,7 +250,6 @@ async function checkUpdateInternal(): Promise<UpdateCheckResult> {
   const currentVersion = getCurrentVersion();
   const platformKey = getPlatformKey();
 
-  // Step 1: メイン更新サーバーを確認
   try {
     const raw = await fetchTextSmart(`${CONOHA_MANIFEST_URL}?t=${Date.now()}`);
     const cleanRaw = raw.replace(/^\uFEFF/, '').trim();
@@ -264,7 +263,6 @@ async function checkUpdateInternal(): Promise<UpdateCheckResult> {
 
     const fallbackName = getFallbackFileName(latestVersion, platformKey);
     let downloadUrl = manifest.downloads?.[platformKey] || `${CONOHA_BASE_URL}${fallbackName}`;
-    // Windows では常に .exe インストーラーを優先（ZIP手動解凍を不要にする）
     if (platformKey === 'win_x64' && downloadUrl.toLowerCase().endsWith('.zip')) {
       downloadUrl = `${CONOHA_BASE_URL}${fallbackName}`;
     }
@@ -288,10 +286,9 @@ async function checkUpdateInternal(): Promise<UpdateCheckResult> {
       source: 'conoha',
     };
   } catch {
-    // 未配置や一時エラー時はバックアップ先へフォールバック
+    // fallback to GitHub Releases
   }
 
-  // Step 2: バックアップ（GitHub Releases）を確認
   try {
     const ghRaw = await fetchTextSmart(GITHUB_LATEST_API_URL, {
       Accept: 'application/vnd.github+json',
@@ -316,7 +313,6 @@ async function checkUpdateInternal(): Promise<UpdateCheckResult> {
     } else if (platformKey === 'mac_x64') {
       matched = assets.find((a) => /mac-x64\.dmg$/i.test(String(a.name || '')));
     } else {
-      // Windows は Setup.exe（NSISインストーラー）を最優先で選択
       matched =
         assets.find((a) => /-Setup\.exe$/i.test(String(a.name || ''))) ||
         assets.find((a) => /\.exe$/i.test(String(a.name || '')));
@@ -541,11 +537,6 @@ function getMacInstalledAppBundlePath(): string | null {
   return exe.slice(0, idx + 4);
 }
 
-/**
- * ダウンロード済みの更新ファイルをワンクリック自動適用してアプリを再起動する
- * - Windows: NSISワンクリックインストーラー(.exe)を遅延起動し、本体終了後に自動上書き＆再起動
- * - macOS: .dmgを裏でマウントして.appを自動差し替え＆再起動（開発起動時は.dmgを開く）
- */
 export async function applyUpdateAndRelaunch(
   filePath: string,
   onProgress?: (p: UpdateDownloadProgress) => void
@@ -564,7 +555,6 @@ export async function applyUpdateAndRelaunch(
       message: '自動更新を開始します...',
     });
 
-    // 環境変数経由でパスを渡すことで、日本語ユーザー名やスペースを含むパスでも文字化けゼロで安全起動
     const child = spawn(
       'cmd.exe',
       ['/c', 'timeout /t 2 /nobreak >nul & start "" "%KIROKU_UPDATE_EXE%"'],
@@ -666,7 +656,6 @@ rm -f "${scriptPath}"
     }
   }
 
-  // 開発モード起動時やフォールバック時は直接開く
   const errMsg = await shell.openPath(filePath);
   if (errMsg) {
     throw new Error(`更新ファイルを開けませんでした: ${errMsg}`);

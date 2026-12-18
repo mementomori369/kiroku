@@ -10,6 +10,9 @@ asarUnpack:
   - "**/node_modules/sharp/**/*"
   - "**/node_modules/@img/**/*"
   - "**/node_modules/onnxruntime-node/**/*"
+  - "**/node_modules/onnxruntime-common/**/*"
+  - "**/*.node"
+  - "**/*.dll"
 
 files:
   - dist/**/*
@@ -30,6 +33,11 @@ dmg:
 win:
   icon: build/icon.png
   artifactName: "${productName}-${version}-win-${arch}.${ext}"
+  extraFiles:
+    - from: build/win-crt
+      to: .
+      filter:
+        - "*.dll"
   target:
     - target: nsis
       arch:

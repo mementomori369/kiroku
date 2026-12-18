@@ -1,19 +1,19 @@
-## Kiroku v3.7.7
+## Kiroku v3.7.8
 
 完全ローカル動作・オフライン完結のAI古写真復元＆2.5D AI立体動画化デスクトップアプリ
 
 ### 主な修正・更新内容
-- **Windows用 NSIS インストーラー（単体 `.exe`）を再構築**：
-  - `Kiroku-3.7.7-win-x64-Setup.exe` をダブルクリックするだけで本体・`ffmpeg.dll`・AIランタイム一式が正しく配置され、`ffmpeg.dll` 不足エラーが起きなくなります
-  - 配布用の圧縮版（`Kiroku-3.7.7-win-x64.zip`）も同時に生成します
+- **Windows起動エラー（`onnxruntime_binding.node` / `The specified module could not be found`）を完全修正**：
+  - Microsoft Visual C++ ランタイムDLL（`vcruntime140.dll`, `vcruntime140_1.dll`, `msvcp140.dll`, `concrt140.dll` 等）をアプリ本体および `onnxruntime-node` フォルダへ自動同梱（別途ランタイム導入不要）
+  - 起動最優先でネイティブDLL検索パスを自動登録し、万が一のネイティブ読み込み失敗でもアプリ起動が落ちない保護ガードを実装
+- **Windows 完全インストーラー（`.exe`）＆ ZIP 版の両方を出力**：
+  - `Kiroku-3.7.8-win-x64-Setup.exe` をダブルクリックするだけで即インストール＆起動
 - **更新ボタンからのワンクリック自動更新（ZIP解凍不要）**：
-  - Windows では `.exe`（NSISインストーラー）を直接ダウンロードして自動上書き・再起動します
-  - macOS では `.dmg` を直接ダウンロードしてアプリを自動入れ替え・再起動します
-- **シンプルな更新画面**：最新バージョン時はエラーを出さず「最新バージョンのため更新は不要です」と表示し、不要なサーバー表記も削除しました
+  - Windows は `.exe`、macOS は `.dmg` を直接取得して自動更新・再起動
 - **修復写真のローカル無料AI動画化（内蔵 2.5D AI立体シネマティック動画）**：追加設定ゼロ・完全ローカル無料
 
 ### ダウンロード
-- **Windows (おすすめ・1クリック導入 .exe)**: `Kiroku-3.7.7-win-x64-Setup.exe`
-- **Windows (ZIP版)**: `Kiroku-3.7.7-win-x64.zip`
-- **macOS (Apple Silicon)**: `Kiroku-3.7.7-mac-arm64.dmg`
-- **macOS (Intel)**: `Kiroku-3.7.7-mac-x64.dmg`
+- **Windows (完全インストーラー・おすすめ)**: `Kiroku-3.7.8-win-x64-Setup.exe`
+- **Windows (ZIP版)**: `Kiroku-3.7.8-win-x64.zip`
+- **macOS (Apple Silicon)**: `Kiroku-3.7.8-mac-arm64.dmg`
+- **macOS (Intel)**: `Kiroku-3.7.8-mac-x64.dmg`

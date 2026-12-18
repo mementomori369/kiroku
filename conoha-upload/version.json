@@ -1,17 +1,17 @@
 {
-  "version": "3.7.7",
-  "releaseDate": "2026-12-18",
+  "version": "3.7.8",
+  "releaseDate": "2026-12-19",
   "notes": [
-    "Windows版を単体.exe（NSISワンクリックインストーラー）として再構築し、ffmpeg.dll不足エラーを完全解消",
-    "更新ボタンからそのままダウンロード→自動インストール→再起動できるワンクリック更新に対応（ZIP解凍不要）",
-    "Windows版はZIP形式とバージョン明記Setup.exeの両方を自動ビルド",
+    "Windows起動時のonnxruntime_binding.node読み込みエラーを完全修正（VC++ランタイムDLL自動同梱＋DLL検索パス自動登録＋起動保護）",
+    "Windows版を完全な単体.exe（NSISワンクリックインストーラー）＋ZIP版の両方でビルド",
+    "更新ボタンからのワンクリック自動更新（ZIP解凍不要・自動上書き＆再起動）に対応",
     "最新バージョン時はエラーを出さず「最新バージョンのため更新は不要です」とシンプルに表示",
     "修復した写真のローカル無料AI動画化（内蔵2.5D AI立体シネマティック動画）を搭載"
   ],
   "downloads": {
-    "mac_arm64": "https://arayashiki.link/apps/bareq/kiroku/Kiroku-3.7.7-mac-arm64.dmg",
-    "mac_x64": "https://arayashiki.link/apps/bareq/kiroku/Kiroku-3.7.7-mac-x64.dmg",
-    "win_x64": "https://arayashiki.link/apps/bareq/kiroku/Kiroku-3.7.7-win-x64-Setup.exe",
-    "win_x64_zip": "https://arayashiki.link/apps/bareq/kiroku/Kiroku-3.7.7-win-x64.zip"
+    "mac_arm64": "https://arayashiki.link/apps/bareq/kiroku/Kiroku-3.7.8-mac-arm64.dmg",
+    "mac_x64": "https://arayashiki.link/apps/bareq/kiroku/Kiroku-3.7.8-mac-x64.dmg",
+    "win_x64": "https://arayashiki.link/apps/bareq/kiroku/Kiroku-3.7.8-win-x64-Setup.exe",
+    "win_x64_zip": "https://arayashiki.link/apps/bareq/kiroku/Kiroku-3.7.8-win-x64.zip"
   }
 }

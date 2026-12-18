@@ -1,3 +1,4 @@
+import './winNativeFix';
 import {
   app,
   BrowserWindow,

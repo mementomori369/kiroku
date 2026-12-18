@@ -1,4 +1,4 @@
-name: Build & Release Kiroku (Mac arm64 / Mac Intel / Win Setup.exe & ZIP / latest)
+name: Build & Release Kiroku (Mac Silicon / Mac Intel / Win Installer & ZIP / latest)
 
 on:
   push:
@@ -12,11 +12,12 @@ permissions:
 
 jobs:
   build:
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
         include:
-          - os: macos-latest
+          - os: macos-15
             platform: mac-arm64
             build_cmd: npm run dist:mac -- --publish never
             artifact_pattern: release/*mac-arm64.dmg
@@ -58,23 +59,28 @@ jobs:
 
   release:
     needs: build
-    if: github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')
+    if: always() && (github.event_name == 'workflow_dispatch' || startsWith(github.ref, 'refs/tags/')) && (needs.build.result == 'success' || needs.build.result == 'failure')
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
-      - name: Download all builds
+      - name: Download all available builds
         uses: actions/download-artifact@v4
         with:
           path: artifacts
           merge-multiple: true
 
-      - name: Publish to GitHub Release (v3.7.7)
+      - name: Verify downloaded artifacts
+        run: |
+          ls -la artifacts || true
+          test "$(ls -A artifacts 2>/dev/null | wc -l)" -gt 0
+
+      - name: Publish to GitHub Release (v3.7.8)
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v3.7.7
-          name: Kiroku v3.7.7
+          tag_name: v3.7.8
+          name: Kiroku v3.7.8
           make_latest: false
           files: |
             artifacts/*
@@ -86,7 +92,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: latest
-          name: Kiroku Latest (v3.7.7)
+          name: Kiroku Latest (v3.7.8)
           make_latest: true
           files: |
             artifacts/*

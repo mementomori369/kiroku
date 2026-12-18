@@ -29,8 +29,8 @@ function formatMB(bytes: number): string {
 function makeFallbackResult(): UpdateCheckResult {
   return {
     ok: true,
-    currentVersion: '3.7.7',
-    latestVersion: '3.7.7',
+    currentVersion: '3.7.8',
+    latestVersion: '3.7.8',
     isLatest: true,
     hasUpdate: false,
     releaseDate: '',
@@ -83,7 +83,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
       try {
         onCloseRef.current();
       } catch {
-        // ignore parent close error
+        // ignore
       }
     }
   }, []);
@@ -216,7 +216,7 @@ export const UpdateModal: React.FC<UpdateModalProps> = ({
         ? 'macOS (Intel)'
         : 'Windows (64-bit)';
 
-  const currentVer = result?.currentVersion || '3.7.7';
+  const currentVer = result?.currentVersion || '3.7.8';
   const latestVer = result?.latestVersion || currentVer;
   const showUpToDate = !checking && (!result || result.isLatest || !result.hasUpdate) && !updateDoneMessage;
 

@@ -1,6 +1,6 @@
 {
   "name": "kiroku",
-  "version": "3.7.7",
+  "version": "3.7.8",
   "description": "AI-powered local photo restoration desktop app",
   "main": "dist-electron/main.js",
   "scripts": {
@@ -9,7 +9,7 @@
     "build:web": "vite build",
     "build": "npm run build:electron && npm run build:web",
     "dist:mac": "npm run build && electron-builder --mac --arm64",
-    "dist:win": "npm run build && electron-builder --win --x64",
+    "dist:win": "node scripts/bundle-win-crt.mjs && npm run build && electron-builder --win --x64",
     "dist:mac:intel": "npm run build && electron-builder --mac --x64",
     "dist:mac:all": "npm run build && electron-builder --mac --arm64 --x64"
   },
